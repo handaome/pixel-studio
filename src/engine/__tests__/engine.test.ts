@@ -73,7 +73,7 @@ import {
   buildSingleOrthographicViewPrompt,
   buildVisualHullVoxelGeometry,
   normalizeFrontDepthToFrontMask,
-  sliceOrthographicFourViews,
+  sliceOrthographicViews,
   synthesizeFallbackFourViews,
 } from '../multiViewSculptor';
 import {
@@ -954,12 +954,15 @@ describe('pixelizer, gifEncoder & exporter', () => {
     }
   });
 
-  it('builds 4-view orthographic prompt and sculpts 360-degree visual hull voxel 3D models', () => {
+  it('builds a 3x2 six-view orthographic prompt and sculpts 360-degree visual hull voxel 3D models', () => {
     const prompt = buildOrthographicMultiViewPrompt('ranger with green cloak', ['#2f6e3c', '#f5c742']);
+    expect(prompt).toContain('3x2');
     expect(prompt).toContain('Front view');
     expect(prompt).toContain('Right side profile');
     expect(prompt).toContain('Back view');
     expect(prompt).toContain('Left side profile');
+    expect(prompt).toContain('Top plan view');
+    expect(prompt).toContain('Bottom plan view');
     expect(prompt).toContain('#FFFFFF');
     expect(prompt).toContain('#2f6e3c');
 
@@ -1150,7 +1153,7 @@ describe('pixelizer, gifEncoder & exporter', () => {
     const refFront = createBuffer(64, 64);
     drawRect(refFront, 64, 64, 16, 10, 48, 56, true, 1, [220, 40, 40, 255]);
 
-    const sliced = sliceOrthographicFourViews(
+    const sliced = sliceOrthographicViews(
       { data: sheet, width: sheetW, height: sheetH },
       {
         targetSize: 128,
@@ -1182,6 +1185,34 @@ describe('pixelizer, gifEncoder & exporter', () => {
     expect(obj).toContain('v ');
     expect(obj).toContain('f ');
     hull96.geometry.dispose();
+  });
+
+  it('slices a 3x2 six-view turnaround sheet into four sides plus top and bottom plans', () => {
+    const sheetW = 300;
+    const sheetH = 200;
+    const sheet = createBuffer(sheetW, sheetH);
+    drawRect(sheet, sheetW, sheetH, 0, 0, sheetW - 1, sheetH - 1, true, 1, [255, 255, 255, 255]);
+    const fill = (x0: number, y0: number, x1: number, y1: number, rgba: [number, number, number, number]) =>
+      drawRect(sheet, sheetW, sheetH, x0, y0, x1, y1, true, 1, rgba);
+    fill(30, 20, 70, 85, [56, 189, 248, 255]);
+    fill(130, 20, 170, 85, [34, 197, 94, 255]);
+    fill(230, 20, 270, 85, [168, 85, 247, 255]);
+    fill(30, 120, 70, 185, [245, 158, 11, 255]);
+    fill(130, 120, 170, 185, [239, 68, 68, 255]);
+    fill(230, 120, 270, 185, [59, 130, 246, 255]);
+
+    const sliced = sliceOrthographicViews(
+      { data: sheet, width: sheetW, height: sheetH },
+      { targetSize: 96, layout: '3x2', colorLockStrength: 0 },
+    );
+    expect(sliced.size).toBe(96);
+    for (const key of ['front', 'right', 'back', 'left'] as const) {
+      expect(countOpaquePixels(sliced[key])).toBeGreaterThan(500);
+    }
+    expect(sliced.top).toBeDefined();
+    expect(sliced.bottom).toBeDefined();
+    expect(countOpaquePixels(sliced.top!)).toBeGreaterThan(500);
+    expect(countOpaquePixels(sliced.bottom!)).toBeGreaterThan(500);
   });
 
   it('aligns mismatched-scale architectural 4 views to identical vertical height and baseline', () => {

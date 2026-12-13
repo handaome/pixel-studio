@@ -37,7 +37,7 @@ import {
   buildVisualHullVoxelGeometry,
   normalizeFrontDepthToFrontMask,
   normalizeSingleViewToSquare,
-  sliceOrthographicFourViews,
+  sliceOrthographicViews,
   synthesizeFallbackFourViews,
   type RawViewInput,
 } from '../engine/multiViewSculptor';
@@ -47,8 +47,8 @@ import { loadImageDataFromSource } from '../engine/pixelizer';
 import { useProjectStore } from '../store/useProjectStore';
 import type {
   Ai3dProgress,
-  FourViewKey,
-  FourViewSprites,
+  MultiViewKey,
+  MultiViewSprites,
   SculptCarveMode,
   SculptSurfaceMode,
   SculptSymmetryMode,
@@ -64,14 +64,14 @@ export interface Ai3dGeneratedPayload {
     triangleCount: number;
     gridLabel: string;
   };
-  fourViews?: FourViewSprites;
+  multiViews?: MultiViewSprites;
 }
 
 interface Ai3dImportModalProps {
   open: boolean;
   onClose: () => void;
   onModelGenerated: (payload: Ai3dGeneratedPayload) => void;
-  initialFourViews?: FourViewSprites | null;
+  initialMultiViews?: MultiViewSprites | null;
 }
 
 function rgbaToDataUrl(data: Uint8ClampedArray, width: number, height: number): string {
@@ -132,7 +132,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
   open,
   onClose,
   onModelGenerated,
-  initialFourViews,
+  initialMultiViews,
 }) => {
   const {
     project,
@@ -153,9 +153,8 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
   } | null>(null);
 
   const [custom3dPrompt, setCustom3dPrompt] = useState('');
-  const [multiViewMode, setMultiViewMode] = useState<'separate_hd' | 'grid_2x2'>('separate_hd');
+  const [multiViewMode, setMultiViewMode] = useState<'separate_hd' | 'grid_3x2'>('separate_hd');
   const [useRefAsFront, setUseRefAsFront] = useState(false);
-  const [includeTopView, setIncludeTopView] = useState(false);
   const [sculptRes, setSculptRes] = useState<48 | 64 | 96 | 128>(96);
   const [surfaceMode, setSurfaceMode] = useState<SculptSurfaceMode>('smooth');
   const [carveMode, setCarveMode] = useState<SculptCarveMode>('balanced');
@@ -163,8 +162,8 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
   const [protrusionCarve, setProtrusionCarve] = useState(70);
   const [colorLock, setColorLock] = useState(true);
   const [notes, setNotes] = useState('');
-  const [fourViews, setFourViews] = useState<FourViewSprites | null>(null);
-  const [replacingAngle, setReplacingAngle] = useState<FourViewKey>('front');
+  const [multiViews, setMultiViews] = useState<MultiViewSprites | null>(null);
+  const [replacingAngle, setReplacingAngle] = useState<MultiViewKey>('front');
 
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<Ai3dProgress | null>(null);
@@ -187,7 +186,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
       name: `${project.name || 'sprite'}_frame${activeFrameIndex + 1}`,
       isPixelSprite: true,
     });
-    setFourViews(null);
+    setMultiViews(null);
     setErrorMsg(null);
   }, [project, activeFrameIndex]);
 
@@ -195,11 +194,11 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
     if (open && !sourcePixels) {
       loadCurrentCanvasSprite();
     }
-    if (open && initialFourViews) {
-      setFourViews(initialFourViews);
+    if (open && initialMultiViews) {
+      setMultiViews(initialMultiViews);
       setEngineTab('multiview');
     }
-  }, [open, sourcePixels, initialFourViews, loadCurrentCanvasSprite]);
+  }, [open, sourcePixels, initialMultiViews, loadCurrentCanvasSprite]);
 
   // Clipboard paste support while modal is open
   useEffect(() => {
@@ -221,7 +220,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
                 name: file.name.replace(/\.[^.]+$/, '') || 'pasted_image',
                 isPixelSprite: Math.max(imgData.width, imgData.height) <= 128,
               });
-              setFourViews(null);
+              setMultiViews(null);
               setErrorMsg(null);
             } catch (err) {
               setErrorMsg(err instanceof Error ? err.message : '读取剪贴板图片失败');
@@ -247,19 +246,22 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
     return rgbaToDataUrl(sourcePixels.data, sourcePixels.width, sourcePixels.height);
   }, [sourcePixels]);
 
-  const fourViewThumbUrls = useMemo(() => {
-    if (!fourViews) return null;
+  const viewThumbUrls = useMemo(() => {
+    if (!multiViews) return null;
     return {
-      front: rgbaToDataUrl(fourViews.front, fourViews.size, fourViews.size),
-      right: rgbaToDataUrl(fourViews.right, fourViews.size, fourViews.size),
-      back: rgbaToDataUrl(fourViews.back, fourViews.size, fourViews.size),
-      left: rgbaToDataUrl(fourViews.left, fourViews.size, fourViews.size),
-      top: fourViews.top ? rgbaToDataUrl(fourViews.top, fourViews.size, fourViews.size) : undefined,
-      frontDepth: fourViews.frontDepth
-        ? rgbaToDataUrl(fourViews.frontDepth, fourViews.size, fourViews.size)
+      front: rgbaToDataUrl(multiViews.front, multiViews.size, multiViews.size),
+      right: rgbaToDataUrl(multiViews.right, multiViews.size, multiViews.size),
+      back: rgbaToDataUrl(multiViews.back, multiViews.size, multiViews.size),
+      left: rgbaToDataUrl(multiViews.left, multiViews.size, multiViews.size),
+      top: multiViews.top ? rgbaToDataUrl(multiViews.top, multiViews.size, multiViews.size) : undefined,
+      bottom: multiViews.bottom
+        ? rgbaToDataUrl(multiViews.bottom, multiViews.size, multiViews.size)
+        : undefined,
+      frontDepth: multiViews.frontDepth
+        ? rgbaToDataUrl(multiViews.frontDepth, multiViews.size, multiViews.size)
         : undefined,
     };
-  }, [fourViews]);
+  }, [multiViews]);
 
   if (!open) return null;
 
@@ -275,7 +277,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
         name: file.name.replace(/\.[^.]+$/, '') || 'uploaded_image',
         isPixelSprite: Math.max(imgData.width, imgData.height) <= 128,
       });
-      setFourViews(null);
+      setMultiViews(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '读取图片失败');
     }
@@ -358,7 +360,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
     }
   };
 
-  const handleSculptViews = (views: FourViewSprites, labelSuffix: string) => {
+  const handleSculptViews = (views: MultiViewSprites, labelSuffix: string) => {
     const carved = buildVisualHullVoxelGeometry(views, {
       resolution: sculptRes,
       carveMode,
@@ -381,7 +383,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
             ? `${carved.resolution}³ 平滑网格`
             : `${carved.resolution}³ 精准体素`,
       },
-      fourViews: views,
+      multiViews: views,
     });
   };
 
@@ -409,12 +411,12 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
         { matteHex: '#ffffff', minDimension: 768, maxDimension: 1536 },
       );
 
-      let views: FourViewSprites;
+      let views: MultiViewSprites;
 
       if (multiViewMode === 'separate_hd') {
-        const totalSteps = includeTopView ? 5 : 4;
+        const totalSteps = 6;
         const fetchRawAngle = async (
-          angle: 'front' | 'right' | 'back' | 'left' | 'top',
+          angle: 'front' | 'right' | 'back' | 'left' | 'top' | 'bottom',
           label: string,
           pct: number,
           anchorFrontBase64?: string,
@@ -445,37 +447,39 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
         const rawRight = await fetchRawAngle(
           'right',
           `2/${totalSteps} 正在锚定正面结构生成右侧视图...`,
-          34,
+          30,
           frontAnchorBase64,
         );
         const rawBack = await fetchRawAngle(
           'back',
           `3/${totalSteps} 正在锚定正面结构生成背面视图...`,
-          52,
+          45,
           frontAnchorBase64,
         );
         const rawLeft = await fetchRawAngle(
           'left',
           `4/${totalSteps} 正在锚定正面结构生成左侧视图...`,
-          70,
+          60,
           frontAnchorBase64,
         );
-
-        let topBuf: Uint8ClampedArray | undefined;
-        if (includeTopView) {
-          const rawTop = await fetchRawAngle(
-            'top',
-            `5/${totalSteps} 正在生成 90° 俯视图 (精确锁定屋顶/轮廓)...`,
-            84,
-            frontAnchorBase64,
-          );
-          topBuf = normalizeSingleViewToSquare(rawTop, viewRes, {
-            removeBg: true,
-            bgTolerance: 28,
-            referencePixels: sourcePixels.data,
-            colorLockStrength: colorLock ? 0.85 : 0,
-          });
-        }
+        const rawTop = await fetchRawAngle(
+          'top',
+          `5/${totalSteps} 正在生成 90° 俯视图 (精确锁定屋顶/轮廓)...`,
+          72,
+          frontAnchorBase64,
+        );
+        const rawBottom = await fetchRawAngle(
+          'bottom',
+          `6/${totalSteps} 正在生成 90° 仰视图 (锁定底面轮廓)...`,
+          84,
+          frontAnchorBase64,
+        );
+        const planOptions = {
+          removeBg: true,
+          bgTolerance: 28,
+          referencePixels: sourcePixels.data,
+          colorLockStrength: colorLock ? 0.85 : 0,
+        };
 
         setProgress({ stage: '正在锁定各视角等高比例与地面基线...', percent: 89 });
         views = alignFourViewsUniformHeight(
@@ -486,29 +490,26 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
             left: rawLeft,
           },
           viewRes,
-          {
-            removeBg: true,
-            bgTolerance: 28,
-            referencePixels: sourcePixels.data,
-            colorLockStrength: colorLock ? 0.85 : 0,
-          },
+          planOptions,
         );
-        if (topBuf) {
-          views = { ...views, top: topBuf };
-        }
+        views = {
+          ...views,
+          top: normalizeSingleViewToSquare(rawTop, viewRes, planOptions),
+          bottom: normalizeSingleViewToSquare(rawBottom, viewRes, planOptions),
+        };
       } else {
-        setProgress({ stage: '正在 AI 生成高清 2×2 四宫格视图...', percent: 30 });
-        const prompt = buildOrthographicMultiViewPrompt(notes, paletteHints, '2x2');
+        setProgress({ stage: '正在 AI 生成高清 3×2 六宫格视图...', percent: 30 });
+        const prompt = buildOrthographicMultiViewPrompt(notes, paletteHints, '3x2');
         const sheetSrc = await generateAiImage(activeAiConfig, prompt, refBase64);
-        if (multiViewCancelRef.current) throw new Error('已取消四视图生成');
+        if (multiViewCancelRef.current) throw new Error('已取消六视图生成');
 
-        setProgress({ stage: '正在高分辨率切分 2×2 四视图并锁色...', percent: 72 });
+        setProgress({ stage: '正在高分辨率切分 3×2 六视图并锁色...', percent: 72 });
         const sheetImg = await loadImageDataFromSource(sheetSrc, 2048);
-        views = sliceOrthographicFourViews(
+        views = sliceOrthographicViews(
           { data: sheetImg.data, width: sheetImg.width, height: sheetImg.height },
           {
             targetSize: viewRes,
-            layout: '2x2',
+            layout: '3x2',
             referencePixels: sourcePixels.data,
             referenceWidth: sourcePixels.width,
             referenceHeight: sourcePixels.height,
@@ -518,13 +519,13 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
         );
       }
 
-      setFourViews(views);
+      setMultiViews(views);
       setProgress({
         stage: `正在执行 ${sculptRes}³ 高清 3D 体素雕刻...`,
         percent: 92,
       });
       handleSculptViews(views, 'ai_multiview_hd');
-      showToast(`高清四视图 (${viewRes}px) 与 ${sculptRes}³ 体素雕刻完成！`);
+      showToast(`高清六视图 (${viewRes}px) 与 ${sculptRes}³ 体素雕刻完成！`);
       onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'AI 多视角雕刻失败');
@@ -547,7 +548,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
         sourcePixels.height,
         256,
       );
-      setFourViews(views);
+      setMultiViews(views);
       handleSculptViews(views, 'hull_preview');
       showToast(`已生成 360° ${sculptRes}³ 四视角轮廓体素模型（免 API 离线雕刻）`);
       onClose();
@@ -557,50 +558,53 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
   };
 
   const handleReplaceSingleView = async (file: File | undefined) => {
-    if (!file || !fourViews) return;
+    if (!file || !multiViews) return;
     try {
       const img = await loadImageDataFromSource(file, 1536);
-      const s = fourViews.size;
+      const s = multiViews.size;
       if (replacingAngle === 'frontDepth') {
         const normDepth = normalizeFrontDepthToFrontMask(
           { data: img.data, width: img.width, height: img.height },
-          fourViews.front,
+          multiViews.front,
           s,
         );
-        setFourViews({ ...fourViews, frontDepth: normDepth });
+        setMultiViews({ ...multiViews, frontDepth: normDepth });
         showToast(`已替换正面深度图 (${s}×${s})，点击「重新雕刻」立即生效`);
         return;
       }
-      if (replacingAngle === 'top') {
-        const normTop = normalizeSingleViewToSquare(
+      if (replacingAngle === 'top' || replacingAngle === 'bottom') {
+        const normPlan = normalizeSingleViewToSquare(
           { data: img.data, width: img.width, height: img.height },
           s,
           {
             removeBg: true,
-            referencePixels: fourViews.front,
+            referencePixels: multiViews.front,
             colorLockStrength: colorLock ? 0.7 : 0,
           },
         );
-        setFourViews({ ...fourViews, top: normTop });
-        showToast(`已替换「顶视」视角图片 (${s}×${s})`);
+        setMultiViews({ ...multiViews, [replacingAngle]: normPlan });
+        showToast(
+          `已替换「${replacingAngle === 'top' ? '顶视' : '仰视'}」视角图片 (${s}×${s})`,
+        );
         return;
       }
       const rawMap: Record<'front' | 'right' | 'back' | 'left', RawViewInput> = {
-        front: { data: fourViews.front, width: s, height: s },
-        right: { data: fourViews.right, width: s, height: s },
-        back: { data: fourViews.back, width: s, height: s },
-        left: { data: fourViews.left, width: s, height: s },
+        front: { data: multiViews.front, width: s, height: s },
+        right: { data: multiViews.right, width: s, height: s },
+        back: { data: multiViews.back, width: s, height: s },
+        left: { data: multiViews.left, width: s, height: s },
       };
       rawMap[replacingAngle] = { data: img.data, width: img.width, height: img.height };
       const realigned = alignFourViewsUniformHeight(rawMap, s, {
         removeBg: true,
-        referencePixels: fourViews.front,
+        referencePixels: multiViews.front,
         colorLockStrength: colorLock ? 0.7 : 0,
       });
-      setFourViews({
+      setMultiViews({
         ...realigned,
-        top: fourViews.top,
-        frontDepth: fourViews.frontDepth,
+        top: multiViews.top,
+        bottom: multiViews.bottom,
+        frontDepth: multiViews.frontDepth,
       });
       showToast(`已替换「${replacingAngle}」视角并自动等高对齐 (${s}×${s})`);
     } catch (err) {
@@ -609,7 +613,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
   };
 
   const handleGenerateFrontDepth = async () => {
-    if (!fourViews) return;
+    if (!multiViews) return;
     if (requiresImageApiKey(activeAiConfig.provider) && !activeAiConfig.apiKey.trim()) {
       openAiSettingsModal('image');
       setErrorMsg('请先在统一 AI 服务中心配置图像 AI 的 API Key');
@@ -621,9 +625,9 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
 
     try {
       const frontBase64 = sourceToPngBase64(
-        fourViews.front,
-        fourViews.size,
-        fourViews.size,
+        multiViews.front,
+        multiViews.size,
+        multiViews.size,
         { matteHex: '#ffffff', minDimension: 768, maxDimension: 1280 },
       );
       const url = await generateAiImage(
@@ -635,10 +639,10 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
       const depthImg = await loadImageDataFromSource(url, 1536);
       const normDepth = normalizeFrontDepthToFrontMask(
         { data: depthImg.data, width: depthImg.width, height: depthImg.height },
-        fourViews.front,
-        fourViews.size,
+        multiViews.front,
+        multiViews.size,
       );
-      setFourViews({ ...fourViews, frontDepth: normDepth });
+      setMultiViews({ ...multiViews, frontDepth: normDepth });
       showToast('已生成正面深度图！点击「重新雕刻」即可只凸起灯笼与局部前景');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '生成正面深度图失败');
@@ -648,22 +652,33 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
     }
   };
 
-  const handleExportFourViewsPng = () => {
-    if (!fourViews) return;
-    const s = fourViews.size;
+  const handleExportMultiViewsPng = () => {
+    if (!multiViews) return;
+    const s = multiViews.size;
     const canvas = document.createElement('canvas');
-    canvas.width = s * 2;
+    canvas.width = s * 3;
     canvas.height = s * 2;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(fourViews.front), s, s), 0, 0);
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(fourViews.right), s, s), s, 0);
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(fourViews.back), s, s), 0, s);
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(fourViews.left), s, s), s, s);
+    const cells: Array<{ buf?: Uint8ClampedArray; col: number; row: number }> = [
+      { buf: multiViews.front, col: 0, row: 0 },
+      { buf: multiViews.right, col: 1, row: 0 },
+      { buf: multiViews.back, col: 2, row: 0 },
+      { buf: multiViews.left, col: 0, row: 1 },
+      { buf: multiViews.top, col: 1, row: 1 },
+      { buf: multiViews.bottom, col: 2, row: 1 },
+    ];
+    for (const { buf, col, row } of cells) {
+      if (!buf) continue;
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(buf), s, s), col * s, row * s);
+    }
     canvas.toBlob((blob) => {
       if (!blob) return;
-      triggerFileDownload(blob, `${sourcePixels?.name || 'character'}_4views_${s * 2}x${s * 2}.png`);
-      showToast('已导出 2×2 高清四视图 PNG');
+      triggerFileDownload(
+        blob,
+        `${sourcePixels?.name || 'character'}_6views_${s * 3}x${s * 2}.png`,
+      );
+      showToast('已导出 3×2 高清六视图 PNG');
     }, 'image/png');
   };
 
@@ -822,7 +837,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
                   onClick={() => setEngineTab('multiview')}
                 >
                   <Sparkles size={14} />
-                  <span>引擎 B：AI 四视图 + 360° 体素雕刻</span>
+                  <span>引擎 B：AI 六视图 + 360° 体素雕刻</span>
                 </button>
               </div>
 
@@ -919,7 +934,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
               ) : (
                 <div className="panel-section">
                   <div className="section-title">
-                    <span>AI 四视图生成 + 360° 体素雕刻</span>
+                    <span>AI 六视图生成 + 360° 体素雕刻</span>
                     <button
                       type="button"
                       className="btn-surface"
@@ -973,15 +988,15 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
 
                   <div className="form-grid-2">
                     <label className="field-label">
-                      <span>四视图生成清晰度模式</span>
+                      <span>六视图生成清晰度模式</span>
                       <select
                         value={multiViewMode}
                         onChange={(e) =>
-                          setMultiViewMode(e.target.value as 'separate_hd' | 'grid_2x2')
+                          setMultiViewMode(e.target.value as 'separate_hd' | 'grid_3x2')
                         }
                       >
                         <option value="separate_hd">逐视角独立正交重绘 (256px · 最精准 · 推荐)</option>
-                        <option value="grid_2x2">单次 2×2 四宫格高清 (1次AI · 省额度)</option>
+                        <option value="grid_3x2">单次 3×2 六宫格高清 (1次AI · 省额度)</option>
                       </select>
                     </label>
                     <label className="field-label">
@@ -1070,17 +1085,6 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
                     </label>
                   </div>
 
-                  {multiViewMode === 'separate_hd' && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
-                      <input
-                        type="checkbox"
-                        checked={includeTopView}
-                        onChange={(e) => setIncludeTopView(e.target.checked)}
-                      />
-                      <span>额外生成第 5 视角：正交俯视图 Top (屋顶/头顶更精准)</span>
-                    </label>
-                  )}
-
                   <label className="field-label">
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span>局部突出防连带削切 (只凸起灯笼/台阶，平墙自动退回)</span>
@@ -1106,7 +1110,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
                         disabled={busy || !sourcePixels}
                       >
                         {busy ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
-                        <span>{busy ? '生成雕刻中...' : 'AI 生成高清四视图并雕刻'}</span>
+                        <span>{busy ? '生成雕刻中...' : 'AI 生成高清六视图并雕刻'}</span>
                       </button>
                       {busy && (
                         <button
@@ -1130,7 +1134,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
                     </button>
                   </div>
 
-                  {fourViewThumbUrls && fourViews && (
+                  {viewThumbUrls && multiViews && (
                     <div style={{ marginTop: 4 }}>
                       <div
                         style={{
@@ -1144,7 +1148,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
                         }}
                       >
                         <span>
-                          四视图 ({fourViews.size}×{fourViews.size} · 点击任意视角可单图替换)
+                          六视图 ({multiViews.size}×{multiViews.size} · 点击任意视角可单图替换)
                         </span>
                         <div style={{ display: 'flex', gap: 4 }}>
                           <button
@@ -1155,21 +1159,21 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
                             title="1次AI调用生成正面深度图，连同色门廊/木台阶也能精准区分凸起"
                           >
                             <Sparkles size={11} />
-                            <span>{fourViews.frontDepth ? '重绘深度图' : 'AI 深度图修型'}</span>
+                            <span>{multiViews.frontDepth ? '重绘深度图' : 'AI 深度图修型'}</span>
                           </button>
                           <button
                             className="btn-surface"
                             style={{ padding: '2px 7px', fontSize: 10.5 }}
-                            onClick={handleExportFourViewsPng}
+                            onClick={handleExportMultiViewsPng}
                           >
                             <Download size={11} />
-                            <span>导出四视图</span>
+                            <span>导出六视图</span>
                           </button>
                           <button
                             className="btn-primary"
                             style={{ padding: '2px 8px', fontSize: 10.5 }}
                             onClick={() => {
-                              handleSculptViews(fourViews, 'resculpt');
+                              handleSculptViews(multiViews, 'resculpt');
                               onClose();
                             }}
                           >
@@ -1180,26 +1184,31 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
                       <div
                         className="ai3d-views-grid"
                         style={{
-                          gridTemplateColumns: `repeat(${4 + (fourViewThumbUrls.top ? 1 : 0) + (fourViewThumbUrls.frontDepth ? 1 : 0)}, 1fr)`,
+                          gridTemplateColumns: `repeat(${4 + (viewThumbUrls.top ? 1 : 0) + (viewThumbUrls.bottom ? 1 : 0) + (viewThumbUrls.frontDepth ? 1 : 0)}, 1fr)`,
                         }}
                       >
                         {(
                           [
-                            ['front', '正面', fourViewThumbUrls.front],
-                            ['right', '右侧', fourViewThumbUrls.right],
-                            ['back', '背面', fourViewThumbUrls.back],
-                            ['left', '左侧', fourViewThumbUrls.left],
-                            ...(fourViewThumbUrls.top
-                              ? ([['top', '顶视', fourViewThumbUrls.top]] as Array<
-                                  [FourViewKey, string, string]
+                            ['front', '正面', viewThumbUrls.front],
+                            ['right', '右侧', viewThumbUrls.right],
+                            ['back', '背面', viewThumbUrls.back],
+                            ['left', '左侧', viewThumbUrls.left],
+                            ...(viewThumbUrls.top
+                              ? ([['top', '顶视', viewThumbUrls.top]] as Array<
+                                  [MultiViewKey, string, string]
                                 >)
                               : []),
-                            ...(fourViewThumbUrls.frontDepth
-                              ? ([['frontDepth', '深度', fourViewThumbUrls.frontDepth]] as Array<
-                                  [FourViewKey, string, string]
+                            ...(viewThumbUrls.bottom
+                              ? ([['bottom', '仰视', viewThumbUrls.bottom]] as Array<
+                                  [MultiViewKey, string, string]
                                 >)
                               : []),
-                          ] as Array<[FourViewKey, string, string]>
+                            ...(viewThumbUrls.frontDepth
+                              ? ([['frontDepth', '深度', viewThumbUrls.frontDepth]] as Array<
+                                  [MultiViewKey, string, string]
+                                >)
+                              : []),
+                          ] as Array<[MultiViewKey, string, string]>
                         ).map(([angleKey, lbl, url]) => (
                           <button
                             key={angleKey}

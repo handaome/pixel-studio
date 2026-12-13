@@ -42,7 +42,7 @@ import { pixelizeImageData } from '../engine/pixelizer';
 import { useProjectStore } from '../store/useProjectStore';
 import type {
   DioramaBiome,
-  FourViewSprites,
+  MultiViewSprites,
   Hd2dConfig,
   Hd2dLightingPreset,
   Hd2dModelMode,
@@ -122,7 +122,7 @@ export const Hd2dStudio: React.FC<Hd2dStudioProps> = ({ onSwitchTo2d }) => {
   const [meshStats, setMeshStats] = useState({ voxels: 0, triangles: 0, gridLabel: '' });
   const [isExporting, setIsExporting] = useState(false);
   const [ai3dModalOpen, setAi3dModalOpen] = useState(false);
-  const [savedFourViews, setSavedFourViews] = useState<FourViewSprites | null>(null);
+  const [savedMultiViews, setSavedMultiViews] = useState<MultiViewSprites | null>(null);
   const [ai3dMeta, setAi3dMeta] = useState<{
     name: string;
     kind: 'glb' | 'voxel';
@@ -980,7 +980,7 @@ export const Hd2dStudio: React.FC<Hd2dStudioProps> = ({ onSwitchTo2d }) => {
       t.ai3dRawGroup = grp;
     }
 
-    setSavedFourViews(payload.fourViews ?? null);
+    setSavedMultiViews(payload.multiViews ?? null);
     setAi3dMeta((prev) => ({
       name: payload.name,
       kind: payload.kind,
@@ -1125,8 +1125,8 @@ export const Hd2dStudio: React.FC<Hd2dStudioProps> = ({ onSwitchTo2d }) => {
             >
               <Wand2 size={13} />
               <span>
-                {savedFourViews
-                  ? `查看 / 调整高清四视图 (${savedFourViews.size}px)`
+                {savedMultiViews
+                  ? `查看 / 调整高清六视图 (${savedMultiViews.size}px)`
                   : ai3dMeta
                     ? '打开工作台 (换图 / 重新生成)'
                     : '选择 2D 图片生成 3D'}
@@ -1548,7 +1548,7 @@ export const Hd2dStudio: React.FC<Hd2dStudioProps> = ({ onSwitchTo2d }) => {
         open={ai3dModalOpen}
         onClose={() => setAi3dModalOpen(false)}
         onModelGenerated={handleAi3dModelGenerated}
-        initialFourViews={savedFourViews}
+        initialMultiViews={savedMultiViews}
       />
     </div>
   );

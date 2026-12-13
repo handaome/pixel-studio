@@ -16,7 +16,7 @@ import {
   removeBackgroundCornerFlood,
 } from './pixelizer';
 import type {
-  FourViewSprites,
+  MultiViewSprites,
   SculptCarveMode,
   SculptSurfaceMode,
   SculptSymmetryMode,
@@ -33,14 +33,30 @@ const DEFAULT_ALPHA_THRESHOLD = 48;
 
 /**
  * Builds an orthographic turnaround prompt for Gemini / OpenAI / SD.
- * Defaults to a 2x2 square grid (4x more pixel area per view than 1x4).
+ * Defaults to a 3x2 six-cell grid: 4 side elevations + top + bottom plan views.
  */
 export function buildOrthographicMultiViewPrompt(
   userNotes = '',
   paletteHints: string[] = [],
-  layout: '2x2' | '1x4' = '2x2',
+  layout: '2x2' | '3x2' | '1x4' = '3x2',
 ): string {
   const extra = userNotes.trim() ? ` Subject details: ${userNotes.trim()}.` : '';
+
+  if (layout === '3x2') {
+    const paletteClause =
+      paletteHints.length > 0
+        ? ` Key reference hex colors to preserve faithfully across all 6 views: ${paletteHints.slice(0, 10).join(', ')}.`
+        : '';
+    return (
+      `Create a high-definition orthographic 3x2 six-cell turnaround sheet of the EXACT character, building, or object from the reference image (NO grid lines, NO text labels, NO borders): ` +
+      `Top row, left to right: [1. Front view (pure 0-deg straight-on front elevation) | 2. Right side profile (pure 90-deg right elevation, facing left) | 3. Back view (pure 180-deg straight-on rear elevation)]. ` +
+      `Bottom row, left to right: [4. Left side profile (pure 90-deg left elevation, facing right) | 5. Top plan view (90-deg looking straight down; the FRONT facade faces the BOTTOM edge of its cell, BACK faces TOP, LEFT on LEFT, RIGHT on RIGHT) | 6. Bottom plan view (90-deg looking straight up; a 180-deg rotation of the top plan: the FRONT facade faces the TOP edge of its cell, BACK faces BOTTOM, LEFT on RIGHT, RIGHT on LEFT)].${extra} ` +
+      `STRICT ORTHOGRAPHIC CONVERSION RULES: Even if the reference image is in 3/4 or isometric perspective, convert ALL 6 cells into pure flat orthographic projections (zero perspective vanishing lines, NO side walls visible in Front or Back views, perfectly horizontal baselines and eaves). ` +
+      `Maintain exact identical vertical height and ground baseline across the 4 side views; preserve exact reference colors, material details, and proportions in every cell.${paletteClause} ` +
+      `Unlit flat solid pure white #FFFFFF background, zero drop shadows, sharp edges.`
+    );
+  }
+
   const paletteClause =
     paletteHints.length > 0
       ? ` Key reference hex colors to preserve faithfully across all 4 views: ${paletteHints.slice(0, 10).join(', ')}.`
@@ -72,7 +88,7 @@ export function buildOrthographicMultiViewPrompt(
  * optionally anchoring to a second Front orthographic reference image.
  */
 export function buildSingleOrthographicViewPrompt(
-  angle: 'front' | 'right' | 'back' | 'left' | 'top',
+  angle: 'front' | 'right' | 'back' | 'left' | 'top' | 'bottom',
   userNotes = '',
   paletteHints: string[] = [],
   hasAnchorFront = false,
@@ -86,7 +102,9 @@ export function buildSingleOrthographicViewPrompt(
           ? 'STRICT 180-degree REAR BACK ORTHOGRAPHIC ELEVATION (looking straight-on at the back facade/cloak/rear details, zero perspective, NO side walls visible)'
           : angle === 'left'
             ? 'STRICT 90-degree LEFT SIDE ORTHOGRAPHIC PROFILE (flattened pure side view facing strictly RIGHT, horizontal baseline, zero perspective)'
-            : 'STRICT 90-degree TOP-DOWN ORTHOGRAPHIC PLAN VIEW (looking straight down from directly above; the FRONT facade faces the BOTTOM edge of the image, BACK faces TOP, LEFT on LEFT, RIGHT on RIGHT; flat orthographic roof/head plan with zero perspective tilt)';
+            : angle === 'top'
+              ? 'STRICT 90-degree TOP-DOWN ORTHOGRAPHIC PLAN VIEW (looking straight down from directly above; the FRONT facade faces the BOTTOM edge of the image, BACK faces TOP, LEFT on LEFT, RIGHT on RIGHT; flat orthographic roof/head plan with zero perspective tilt)'
+              : 'STRICT 90-degree BOTTOM-UP ORTHOGRAPHIC PLAN VIEW (looking straight up from directly below; a 180-degree rotation of the top plan: the FRONT facade faces the TOP edge of the image, BACK faces BOTTOM, LEFT on RIGHT, RIGHT on LEFT; flat orthographic footprint plan, soles/underside details, zero perspective tilt)';
   const anchorClause =
     hasAnchorFront && angle !== 'front'
       ? ` MULTI-IMAGE ANCHOR RULE: Image 1 is the original concept reference; Image 2 is the exact straight-on Front orthographic elevation. Match Image 2's EXACT vertical roofline, eave height, window/door level, shoulder/waist/boot heights, and ground baseline.`
@@ -391,7 +409,7 @@ export function alignFourViewsUniformHeight(
     referencePixels?: Uint8ClampedArray;
     colorLockStrength?: number;
   },
-): FourViewSprites {
+): MultiViewSprites {
   const size = Math.max(16, Math.min(256, Math.round(targetSize)));
   const removeBg = options?.removeBg ?? true;
   const tol = options?.bgTolerance ?? 30;
@@ -544,24 +562,26 @@ function extractRegionBuffer(
 }
 
 /**
- * Slices a generated 2x2 or 1x4 orthographic turnaround image into 4 height-locked,
- * bottom-aligned RGBA buffers [front, right, back, left] up to 256x256 per view.
+ * Slices a generated turnaround sheet into height-locked, bottom-aligned RGBA buffers.
+ * - 3x2: six views (row 1: front, right, back / row 2: left, top, bottom)
+ * - 2x2: legacy four side views (front, right / back, left)
+ * - 1x4: flat four-view strip
  */
-export function sliceOrthographicFourViews(
+export function sliceOrthographicViews(
   sheetData: { data: Uint8ClampedArray; width: number; height: number },
   options: {
     targetSize: number;
-    layout?: '2x2' | '1x4';
+    layout?: '2x2' | '3x2' | '1x4';
     referencePixels?: Uint8ClampedArray;
     referenceWidth?: number;
     referenceHeight?: number;
     useReferenceAsFront?: boolean;
     colorLockStrength?: number;
   },
-): FourViewSprites {
+): MultiViewSprites {
   const size = Math.max(16, Math.min(256, Math.round(options.targetSize)));
   const colorLock = options.colorLockStrength ?? 1;
-  const layout: '2x2' | '1x4' =
+  const layout: '2x2' | '3x2' | '1x4' =
     options.layout ?? (sheetData.width < sheetData.height * 1.8 ? '2x2' : '1x4');
 
   const rawFrontRef: RawViewInput | null =
@@ -576,7 +596,8 @@ export function sliceOrthographicFourViews(
         }
       : null;
 
-  if (layout === '2x2') {
+  if (layout === '2x2' || layout === '3x2') {
+    const cols = layout === '3x2' ? 3 : 2;
     const w = sheetData.width;
     const h = sheetData.height;
     const clean = stripBgIfNeeded(sheetData.data, w, h, true, 28);
@@ -600,25 +621,40 @@ export function sliceOrthographicFourViews(
       Math.min(h - 1, Math.ceil(h * 0.65)),
       Math.floor(h * 0.5),
     );
-    const splitX = findValleySplit(
-      colCounts,
-      Math.floor(w * 0.35),
-      Math.min(w - 1, Math.ceil(w * 0.65)),
-      Math.floor(w * 0.5),
-    );
+    const splitXs: number[] = [];
+    for (let c = 1; c < cols; c++) {
+      const target = Math.floor((w * c) / cols);
+      splitXs.push(
+        findValleySplit(
+          colCounts,
+          Math.max(1, Math.floor(target - w * 0.09)),
+          Math.min(w - 1, Math.ceil(target + w * 0.09)),
+          target,
+        ),
+      );
+    }
 
-    const tl = extractRegionBuffer(clean, w, 0, 0, splitX, splitY);
-    const tr = extractRegionBuffer(clean, w, splitX, 0, w, splitY);
-    const bl = extractRegionBuffer(clean, w, 0, splitY, splitX, h);
-    const br = extractRegionBuffer(clean, w, splitX, splitY, w, h);
+    const cellX0 = (c: number) => (c === 0 ? 0 : splitXs[c - 1]);
+    const cellX1 = (c: number) => (c === cols - 1 ? w : splitXs[c]);
+    const cell = (r: number, c: number): RawViewInput =>
+      extractRegionBuffer(clean, w, cellX0(c), r === 0 ? 0 : splitY, cellX1(c), r === 0 ? splitY : h);
 
-    return alignFourViewsUniformHeight(
-      {
-        front: rawFrontRef ?? tl,
-        right: tr,
-        back: bl,
-        left: br,
-      },
+    const sideCells =
+      layout === '3x2'
+        ? {
+            front: cell(0, 0),
+            right: cell(0, 1),
+            back: cell(0, 2),
+            left: cell(1, 0),
+          }
+        : {
+            front: cell(0, 0),
+            right: cell(0, 1),
+            back: cell(1, 0),
+            left: cell(1, 1),
+          };
+    const views = alignFourViewsUniformHeight(
+      { ...sideCells, front: rawFrontRef ?? sideCells.front },
       size,
       {
         removeBg: Boolean(rawFrontRef),
@@ -626,6 +662,19 @@ export function sliceOrthographicFourViews(
         colorLockStrength: colorLock,
       },
     );
+    if (layout === '2x2') return views;
+
+    const planOptions = {
+      removeBg: true,
+      bgTolerance: 28,
+      referencePixels: options.referencePixels,
+      colorLockStrength: colorLock,
+    };
+    return {
+      ...views,
+      top: normalizeSingleViewToSquare(cell(1, 1), size, planOptions),
+      bottom: normalizeSingleViewToSquare(cell(1, 2), size, planOptions),
+    };
   }
 
   let frames = autoSliceSpriteSheet(sheetData, 4, {
@@ -695,7 +744,7 @@ export function synthesizeFallbackFourViews(
   width: number,
   height: number,
   targetSize = 96,
-): FourViewSprites {
+): MultiViewSprites {
   const size = Math.max(16, Math.min(256, Math.round(targetSize)));
   const bounds = getBoundingBox(frontPixels, width, height);
   const front = createBuffer(size, size);
@@ -1273,7 +1322,7 @@ function carveLocalProtrusions(
  * occlusion-aware color projection, crevice AO, speck pruning, and Taubin smoothing.
  */
 export function buildVisualHullVoxelGeometry(
-  views: FourViewSprites,
+  views: MultiViewSprites,
   options?: {
     resolution?: number;
     alphaThreshold?: number;
@@ -1297,6 +1346,9 @@ export function buildVisualHullVoxelGeometry(
   let left: Uint8ClampedArray = resampleRgbaClean(views.left, views.size, views.size, N, N);
   const topView: Uint8ClampedArray | null = views.top
     ? resampleRgbaClean(views.top, views.size, views.size, N, N)
+    : null;
+  const bottomView: Uint8ClampedArray | null = views.bottom
+    ? resampleRgbaClean(views.bottom, views.size, views.size, N, N)
     : null;
   const frontDepthView: Uint8ClampedArray | null = views.frontDepth
     ? resampleRgbaClean(views.frontDepth, views.size, views.size, N, N)
@@ -1359,6 +1411,11 @@ export function buildVisualHullVoxelGeometry(
   if (topView) {
     topBounds = getOpaqueCropBounds(topView, N, 0, 0, N, N, alphaThresh);
     if (topBounds.empty) topBounds = null;
+  }
+  let bottomBounds: CropBounds | null = null;
+  if (bottomView) {
+    bottomBounds = getOpaqueCropBounds(bottomView, N, 0, 0, N, N, alphaThresh);
+    if (bottomBounds.empty) bottomBounds = null;
   }
 
   const occupied = new Uint8Array(N * N * N);
@@ -1484,6 +1541,21 @@ export function buildVisualHullVoxelGeometry(
               ((z - globalZMin) / Math.max(1, globalZMax - globalZMin)) * (topBounds.h - 1),
           );
           if (!isOpaqueSoft(topView, tu, tv)) continue;
+        }
+
+        // 仰视图按 180° 旋转的俯视平面图处理：x / z 两个方向都镜像映射
+        if (bottomView && bottomBounds) {
+          const bu = Math.round(
+            bottomBounds.minX +
+              (1 - (x - globalXMin) / Math.max(1, globalXMax - globalXMin)) *
+                (bottomBounds.w - 1),
+          );
+          const bv = Math.round(
+            bottomBounds.minY +
+              (1 - (z - globalZMin) / Math.max(1, globalZMax - globalZMin)) *
+                (bottomBounds.h - 1),
+          );
+          if (!isOpaqueSoft(bottomView, bu, bv)) continue;
         }
 
         occupied[occIdx(x, y, z)] = 1;

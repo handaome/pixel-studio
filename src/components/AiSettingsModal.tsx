@@ -164,7 +164,7 @@ export const AiSettingsModal: React.FC = () => {
               onClick={() => openAiSettingsModal('image')}
             >
               <Sparkles size={14} />
-              <span>2D 图像 / 动作重绘 / 四视图 AI</span>
+              <span>2D 图像 / 动作重绘 / 六视图 AI</span>
             </button>
             <button
               type="button"

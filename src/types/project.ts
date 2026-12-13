@@ -279,15 +279,23 @@ export interface Ai3dProgress {
   detail?: string;
 }
 
-export type FourViewKey = 'front' | 'right' | 'back' | 'left' | 'top' | 'frontDepth';
+export type MultiViewKey =
+  | 'front'
+  | 'right'
+  | 'back'
+  | 'left'
+  | 'top'
+  | 'bottom'
+  | 'frontDepth';
 
-export interface FourViewSprites {
+export interface MultiViewSprites {
   size: number;
   front: Uint8ClampedArray;
   right: Uint8ClampedArray;
   back: Uint8ClampedArray;
   left: Uint8ClampedArray;
   top?: Uint8ClampedArray;
+  bottom?: Uint8ClampedArray;
   frontDepth?: Uint8ClampedArray;
 }
 
