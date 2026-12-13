@@ -1331,117 +1331,44 @@ function carveLocalProtrusions(
   }
 }
 
-/**
- * Carves a 360-degree watertight 3D model from 4 or 5 orthographic views up to 128^3
- * with cross-correlation silhouette registration, local protrusion carving,
- * occlusion-aware color projection, crevice AO, speck pruning, and Taubin smoothing.
- */
-export function buildVisualHullVoxelGeometry(
-  views: MultiViewSprites,
-  options?: {
-    resolution?: number;
-    alphaThreshold?: number;
-    carveMode?: SculptCarveMode;
-    surfaceMode?: SculptSurfaceMode;
-    symmetryMode?: SculptSymmetryMode;
-    protrusionCarveStrength?: number;
-  },
-): MultiViewVoxelResult {
-  const N = Math.max(12, Math.min(128, Math.round(options?.resolution ?? views.size)));
-  const alphaThresh = options?.alphaThreshold ?? DEFAULT_ALPHA_THRESHOLD;
-  const carveMode: SculptCarveMode = options?.carveMode ?? 'balanced';
-  const surfaceMode: SculptSurfaceMode = options?.surfaceMode ?? 'voxel';
-  const symmetryMode: SculptSymmetryMode = options?.symmetryMode ?? 'none';
-  const protrusionCarveStrength =
-    options?.protrusionCarveStrength ?? (carveMode === 'asymmetric' ? 0 : 0.7);
+interface HullRows {
+  xLo: Int16Array;
+  xHi: Int16Array;
+  zLo: Int16Array;
+  zHi: Int16Array;
+  cz: Float32Array;
+}
 
-  const front = resampleRgbaClean(views.front, views.size, views.size, N, N);
-  const right = resampleRgbaClean(views.right, views.size, views.size, N, N);
-  let back: Uint8ClampedArray = resampleRgbaClean(views.back, views.size, views.size, N, N);
-  let left: Uint8ClampedArray = resampleRgbaClean(views.left, views.size, views.size, N, N);
-  const topView: Uint8ClampedArray | null = views.top
-    ? resampleRgbaClean(views.top, views.size, views.size, N, N)
-    : null;
-  const bottomView: Uint8ClampedArray | null = views.bottom
-    ? resampleRgbaClean(views.bottom, views.size, views.size, N, N)
-    : null;
-  const frontDepthView: Uint8ClampedArray | null = views.frontDepth
-    ? resampleRgbaClean(views.frontDepth, views.size, views.size, N, N)
-    : null;
+interface HullFillContext {
+  N: number;
+  carveMode: SculptCarveMode;
+  symmetryMode: SculptSymmetryMode;
+  front: Uint8ClampedArray;
+  back: Uint8ClampedArray;
+  right: Uint8ClampedArray;
+  left: Uint8ClampedArray;
+  topView: Uint8ClampedArray | null;
+  bottomView: Uint8ClampedArray | null;
+  topBounds: CropBounds | null;
+  bottomBounds: CropBounds | null;
+  minY: number;
+  maxY: number;
+  globalXMin: number;
+  globalXMax: number;
+  globalZMin: number;
+  globalZMax: number;
+  occupied: Uint8Array;
+  occIdx: (x: number, y: number, z: number) => number;
+  isOpaque: (buf: Uint8ClampedArray, x: number, y: number) => boolean;
+  isOpaqueSoft: (buf: Uint8ClampedArray, x: number, y: number) => boolean;
+}
 
-  // Cross-correlation silhouette registration fixes slight AI framing offsets
-  const maxShift = Math.max(2, Math.min(8, Math.round(N * 0.06)));
-  const dxBack = findOptimalMirrorShift(front, back, N, alphaThresh, maxShift);
-  back = shiftBufferHorizontal(back, N, dxBack);
-  const dzLeft = findOptimalMirrorShift(right, left, N, alphaThresh, maxShift);
-  left = shiftBufferHorizontal(left, N, dzLeft);
-
-  const isOpaque = (buf: Uint8ClampedArray, x: number, y: number): boolean => {
-    if (x < 0 || x >= N || y < 0 || y >= N) return false;
-    return buf[(y * N + x) * 4 + 3] >= alphaThresh;
-  };
-
-  const isOpaqueSoft = (buf: Uint8ClampedArray, x: number, y: number): boolean => {
-    if (isOpaque(buf, x, y)) return true;
-    return (
-      isOpaque(buf, x - 1, y) ||
-      isOpaque(buf, x + 1, y) ||
-      isOpaque(buf, x, y - 1) ||
-      isOpaque(buf, x, y + 1)
-    );
-  };
-
-  let minY = N;
-  let maxY = -1;
-  let globalXMin = N;
-  let globalXMax = -1;
-  let globalZMin = N;
-  let globalZMax = -1;
-
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      if (isOpaque(front, x, y) || isOpaque(back, x, y)) {
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-        if (x < globalXMin) globalXMin = x;
-        if (x > globalXMax) globalXMax = x;
-      }
-      if (isOpaque(right, N - 1 - x, y) || isOpaque(left, x, y)) {
-        if (x < globalZMin) globalZMin = x;
-        if (x > globalZMax) globalZMax = x;
-      }
-    }
-  }
-
-  if (maxY < minY) {
-    return {
-      geometry: new THREE.BufferGeometry(),
-      voxelCount: 0,
-      triangleCount: 0,
-      resolution: N,
-    };
-  }
-
-  let topBounds: CropBounds | null = null;
-  if (topView) {
-    topBounds = getOpaqueCropBounds(topView, N, 0, 0, N, N, alphaThresh);
-    if (topBounds.empty) topBounds = null;
-  }
-  let bottomBounds: CropBounds | null = null;
-  if (bottomView) {
-    bottomBounds = getOpaqueCropBounds(bottomView, N, 0, 0, N, N, alphaThresh);
-    if (bottomBounds.empty) bottomBounds = null;
-  }
-
-  const occupied = new Uint8Array(N * N * N);
-  const occIdx = (x: number, y: number, z: number) => (y * N + z) * N + x;
+/** Intersects the four side silhouettes (plus optional plans) into the voxel volume. */
+function fillHullVolume(ctx: HullFillContext, rows: HullRows): void {
+  const { N, carveMode, symmetryMode, front, back, right, left, topView, bottomView } = ctx;
+  const { topBounds, bottomBounds, occIdx, occupied, isOpaque, isOpaqueSoft } = ctx;
+  const { minY, maxY, globalXMin, globalXMax, globalZMin, globalZMax } = ctx;
   const overlap = Math.max(1.25, N * 0.025);
-
-  const rowXLo = new Int16Array(N).fill(N);
-  const rowXHi = new Int16Array(N).fill(-1);
-  const rowZLo = new Int16Array(N).fill(N);
-  const rowZHi = new Int16Array(N).fill(-1);
-  const rowCz = new Float32Array(N).fill((N - 1) * 0.5);
 
   for (let y = minY; y <= maxY; y++) {
     let xSum = 0;
@@ -1453,8 +1380,8 @@ export function buildVisualHullVoxelGeometry(
       const fHit = isOpaque(front, u, y);
       const bHit = isOpaque(back, N - 1 - u, y);
       if (fHit || bHit) {
-        if (u < rowXLo[y]) rowXLo[y] = u;
-        if (u > rowXHi[y]) rowXHi[y] = u;
+        if (u < rows.xLo[y]) rows.xLo[y] = u;
+        if (u > rows.xHi[y]) rows.xHi[y] = u;
       }
       if (fHit) {
         xSum += u;
@@ -1468,8 +1395,8 @@ export function buildVisualHullVoxelGeometry(
       const rHit = isOpaque(right, N - 1 - u, y);
       const lHit = isOpaque(left, u, y);
       if (rHit || lHit) {
-        if (u < rowZLo[y]) rowZLo[y] = u;
-        if (u > rowZHi[y]) rowZHi[y] = u;
+        if (u < rows.zLo[y]) rows.zLo[y] = u;
+        if (u > rows.zHi[y]) rows.zHi[y] = u;
       }
       if (rHit) {
         zSum += u;
@@ -1484,16 +1411,16 @@ export function buildVisualHullVoxelGeometry(
     if (xCnt === 0) continue;
     const cx = xSum / xCnt;
     const cz = zCnt > 0 ? zSum / zCnt : (N - 1) * 0.5;
-    rowCz[y] = cz;
+    rows.cz[y] = cz;
     const hasSideRow = zCnt > 0;
 
-    const zStart = hasSideRow ? Math.max(0, rowZLo[y]) : 0;
-    const zEnd = hasSideRow ? Math.min(N - 1, rowZHi[y]) : N - 1;
-    const xStart = Math.max(0, rowXLo[y]);
-    const xEnd = Math.min(N - 1, rowXHi[y]);
+    const zStart = hasSideRow ? Math.max(0, rows.zLo[y]) : 0;
+    const zEnd = hasSideRow ? Math.min(N - 1, rows.zHi[y]) : N - 1;
+    const xStart = Math.max(0, rows.xLo[y]);
+    const xEnd = Math.min(N - 1, rows.xHi[y]);
     if (!hasSideRow) {
-      rowZLo[y] = 0;
-      rowZHi[y] = N - 1;
+      rows.zLo[y] = 0;
+      rows.zHi[y] = N - 1;
     }
 
     for (let z = zStart; z <= zEnd; z++) {
@@ -1577,45 +1504,37 @@ export function buildVisualHullVoxelGeometry(
       }
     }
   }
+}
 
-  if (frontDepthView || protrusionCarveStrength > 0) {
-    carveLocalProtrusions(
-      occupied,
-      N,
-      minY,
-      maxY,
-      alphaThresh,
-      front,
-      back,
-      right,
-      left,
-      frontDepthView,
-      protrusionCarveStrength,
-    );
-  }
+interface FaceColorizer {
+  fillFaceColor: (face: 0 | 1 | 2 | 3 | 4, x: number, y: number, z: number) => void;
+  rgbScratch: Float32Array;
+}
 
-  pruneFloatingVoxelSpecks(occupied, N, minY, maxY);
+interface HullColorContext {
+  N: number;
+  alphaThresh: number;
+  frontMaxZ: Int16Array;
+  backMinZ: Int16Array;
+  rightMaxX: Int16Array;
+  leftMinX: Int16Array;
+  rowCz: Float32Array;
+  front: Uint8ClampedArray;
+  back: Uint8ClampedArray;
+  right: Uint8ClampedArray;
+  left: Uint8ClampedArray;
+  topView: Uint8ClampedArray | null;
+  topBounds: CropBounds | null;
+  globalXMin: number;
+  globalXMax: number;
+  globalZMin: number;
+  globalZMax: number;
+  isOcc: (x: number, y: number, z: number) => boolean;
+}
 
-  // Precompute outermost visible depth per orthographic camera ray for occlusion-aware coloring
-  const frontMaxZ = new Int16Array(N * N).fill(-1);
-  const backMinZ = new Int16Array(N * N).fill(N);
-  const rightMaxX = new Int16Array(N * N).fill(-1);
-  const leftMinX = new Int16Array(N * N).fill(N);
-
-  for (let y = minY; y <= maxY; y++) {
-    for (let z = 0; z < N; z++) {
-      for (let x = 0; x < N; x++) {
-        if (occupied[occIdx(x, y, z)] !== 1) continue;
-        const xy = y * N + x;
-        const zy = y * N + z;
-        if (z > frontMaxZ[xy]) frontMaxZ[xy] = z;
-        if (z < backMinZ[xy]) backMinZ[xy] = z;
-        if (x > rightMaxX[zy]) rightMaxX[zy] = x;
-        if (x < leftMinX[zy]) leftMinX[zy] = x;
-      }
-    }
-  }
-
+/** Projects the nearest opaque view pixel onto each visible face, with crevice AO. */
+function createFaceColorizer(ctx: HullColorContext): FaceColorizer {
+  const { N, alphaThresh, front, back, right, left, topView, topBounds, isOcc } = ctx;
   const tmpColor = new THREE.Color();
   const rgbScratch = new Float32Array(3);
 
@@ -1647,11 +1566,6 @@ export function buildVisualHullVoxelGeometry(
     return false;
   };
 
-  const isOcc = (x: number, y: number, z: number): boolean => {
-    if (x < 0 || x >= N || y < minY || y > maxY || z < 0 || z >= N) return false;
-    return occupied[occIdx(x, y, z)] === 1;
-  };
-
   const fillFaceColor = (
     face: 0 | 1 | 2 | 3 | 4, // 0:front, 1:back, 2:right, 3:left, 4:top/bottom
     x: number,
@@ -1662,7 +1576,7 @@ export function buildVisualHullVoxelGeometry(
     let occluded = false;
 
     if (face === 0) {
-      occluded = z < frontMaxZ[y * N + x] - 1;
+      occluded = z < ctx.frontMaxZ[y * N + x] - 1;
       ok = occluded
         ? sampleView(right, N - 1 - z, y) ||
           sampleView(left, z, y) ||
@@ -1672,7 +1586,7 @@ export function buildVisualHullVoxelGeometry(
           sampleView(left, z, y) ||
           sampleView(back, N - 1 - x, y);
     } else if (face === 1) {
-      occluded = z > backMinZ[y * N + x] + 1;
+      occluded = z > ctx.backMinZ[y * N + x] + 1;
       ok = occluded
         ? sampleView(right, N - 1 - z, y) ||
           sampleView(left, z, y) ||
@@ -1682,7 +1596,7 @@ export function buildVisualHullVoxelGeometry(
           sampleView(left, z, y) ||
           sampleView(front, x, y);
     } else if (face === 2) {
-      occluded = x < rightMaxX[y * N + z] - 1;
+      occluded = x < ctx.rightMaxX[y * N + z] - 1;
       ok = occluded
         ? sampleView(front, x, y) ||
           sampleView(back, N - 1 - x, y) ||
@@ -1692,7 +1606,7 @@ export function buildVisualHullVoxelGeometry(
           sampleView(back, N - 1 - x, y) ||
           sampleView(left, z, y);
     } else if (face === 3) {
-      occluded = x > leftMinX[y * N + z] + 1;
+      occluded = x > ctx.leftMinX[y * N + z] + 1;
       ok = occluded
         ? sampleView(front, x, y) ||
           sampleView(back, N - 1 - x, y) ||
@@ -1705,17 +1619,19 @@ export function buildVisualHullVoxelGeometry(
       if (topView && topBounds) {
         const tu = Math.round(
           topBounds.minX +
-            ((x - globalXMin) / Math.max(1, globalXMax - globalXMin)) * (topBounds.w - 1),
+            ((x - ctx.globalXMin) / Math.max(1, ctx.globalXMax - ctx.globalXMin)) *
+              (topBounds.w - 1),
         );
         const tv = Math.round(
           topBounds.minY +
-            ((z - globalZMin) / Math.max(1, globalZMax - globalZMin)) * (topBounds.h - 1),
+            ((z - ctx.globalZMin) / Math.max(1, ctx.globalZMax - ctx.globalZMin)) *
+              (topBounds.h - 1),
         );
         ok = sampleView(topView, tu, tv);
       }
       if (!ok) {
         ok =
-          z >= rowCz[y]
+          z >= ctx.rowCz[y]
             ? sampleView(front, x, y) ||
               sampleView(right, N - 1 - z, y) ||
               sampleView(left, z, y) ||
@@ -1768,6 +1684,183 @@ export function buildVisualHullVoxelGeometry(
     rgbScratch[2] *= aoScale;
   };
 
+  return { fillFaceColor, rgbScratch };
+}
+
+interface RegisteredViews {
+  front: Uint8ClampedArray;
+  back: Uint8ClampedArray;
+  right: Uint8ClampedArray;
+  left: Uint8ClampedArray;
+  topView: Uint8ClampedArray | null;
+  bottomView: Uint8ClampedArray | null;
+  frontDepthView: Uint8ClampedArray | null;
+  isOpaque: (buf: Uint8ClampedArray, x: number, y: number) => boolean;
+  isOpaqueSoft: (buf: Uint8ClampedArray, x: number, y: number) => boolean;
+}
+
+/** Resamples every view to N×N and registers back/left against their mirrored neighbours. */
+function prepareRegisteredViews(
+  views: MultiViewSprites,
+  N: number,
+  alphaThresh: number,
+): RegisteredViews {
+  const front = resampleRgbaClean(views.front, views.size, views.size, N, N);
+  const right = resampleRgbaClean(views.right, views.size, views.size, N, N);
+  let back = resampleRgbaClean(views.back, views.size, views.size, N, N);
+  let left = resampleRgbaClean(views.left, views.size, views.size, N, N);
+  const topView = views.top ? resampleRgbaClean(views.top, views.size, views.size, N, N) : null;
+  const bottomView = views.bottom
+    ? resampleRgbaClean(views.bottom, views.size, views.size, N, N)
+    : null;
+  const frontDepthView = views.frontDepth
+    ? resampleRgbaClean(views.frontDepth, views.size, views.size, N, N)
+    : null;
+
+  // Cross-correlation silhouette registration fixes slight AI framing offsets
+  const maxShift = Math.max(2, Math.min(8, Math.round(N * 0.06)));
+  back = shiftBufferHorizontal(
+    back,
+    N,
+    findOptimalMirrorShift(front, back, N, alphaThresh, maxShift),
+  );
+  left = shiftBufferHorizontal(
+    left,
+    N,
+    findOptimalMirrorShift(right, left, N, alphaThresh, maxShift),
+  );
+
+  const isOpaque = (buf: Uint8ClampedArray, x: number, y: number): boolean => {
+    if (x < 0 || x >= N || y < 0 || y >= N) return false;
+    return buf[(y * N + x) * 4 + 3] >= alphaThresh;
+  };
+
+  const isOpaqueSoft = (buf: Uint8ClampedArray, x: number, y: number): boolean => {
+    if (isOpaque(buf, x, y)) return true;
+    return (
+      isOpaque(buf, x - 1, y) ||
+      isOpaque(buf, x + 1, y) ||
+      isOpaque(buf, x, y - 1) ||
+      isOpaque(buf, x, y + 1)
+    );
+  };
+
+  return { front, back, right, left, topView, bottomView, frontDepthView, isOpaque, isOpaqueSoft };
+}
+
+/** Opque bounds of a top/bottom plan view, or null when the plan is empty. */
+function computePlanBounds(
+  buf: Uint8ClampedArray | null,
+  N: number,
+  alphaThresh: number,
+): CropBounds | null {
+  if (!buf) return null;
+  const bounds = getOpaqueCropBounds(buf, N, 0, 0, N, N, alphaThresh);
+  return bounds.empty ? null : bounds;
+}
+
+interface SilhouetteBounds {
+  minY: number;
+  maxY: number;
+  globalXMin: number;
+  globalXMax: number;
+  globalZMin: number;
+  globalZMax: number;
+}
+
+/** Bounding box of all four side silhouettes; null when every view is empty. */
+function measureSilhouetteBounds(ctx: {
+  N: number;
+  front: Uint8ClampedArray;
+  back: Uint8ClampedArray;
+  right: Uint8ClampedArray;
+  left: Uint8ClampedArray;
+  isOpaque: (buf: Uint8ClampedArray, x: number, y: number) => boolean;
+}): SilhouetteBounds | null {
+  const { N, front, back, right, left, isOpaque } = ctx;
+  let minY = N;
+  let maxY = -1;
+  let globalXMin = N;
+  let globalXMax = -1;
+  let globalZMin = N;
+  let globalZMax = -1;
+
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      if (isOpaque(front, x, y) || isOpaque(back, x, y)) {
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        if (x < globalXMin) globalXMin = x;
+        if (x > globalXMax) globalXMax = x;
+      }
+      if (isOpaque(right, N - 1 - x, y) || isOpaque(left, x, y)) {
+        if (x < globalZMin) globalZMin = x;
+        if (x > globalZMax) globalZMax = x;
+      }
+    }
+  }
+
+  if (maxY < minY) return null;
+  return { minY, maxY, globalXMin, globalXMax, globalZMin, globalZMax };
+}
+
+interface OcclusionMaps {
+  frontMaxZ: Int16Array;
+  backMinZ: Int16Array;
+  rightMaxX: Int16Array;
+  leftMinX: Int16Array;
+}
+
+/** Outermost occupied depth for each orthographic camera ray, used for occlusion-aware coloring. */
+function buildOcclusionMaps(ctx: {
+  N: number;
+  minY: number;
+  maxY: number;
+  occupied: Uint8Array;
+  occIdx: (x: number, y: number, z: number) => number;
+}): OcclusionMaps {
+  const { N, minY, maxY, occupied, occIdx } = ctx;
+  const frontMaxZ = new Int16Array(N * N).fill(-1);
+  const backMinZ = new Int16Array(N * N).fill(N);
+  const rightMaxX = new Int16Array(N * N).fill(-1);
+  const leftMinX = new Int16Array(N * N).fill(N);
+
+  for (let y = minY; y <= maxY; y++) {
+    for (let z = 0; z < N; z++) {
+      for (let x = 0; x < N; x++) {
+        if (occupied[occIdx(x, y, z)] !== 1) continue;
+        const xy = y * N + x;
+        const zy = y * N + z;
+        if (z > frontMaxZ[xy]) frontMaxZ[xy] = z;
+        if (z < backMinZ[xy]) backMinZ[xy] = z;
+        if (x > rightMaxX[zy]) rightMaxX[zy] = x;
+        if (x < leftMinX[zy]) leftMinX[zy] = x;
+      }
+    }
+  }
+
+  return { frontMaxZ, backMinZ, rightMaxX, leftMinX };
+}
+
+interface HullEmitContext {
+  N: number;
+  minY: number;
+  maxY: number;
+  rowXLo: Int16Array;
+  rowXHi: Int16Array;
+  rowZLo: Int16Array;
+  rowZHi: Int16Array;
+  occupied: Uint8Array;
+  occIdx: (x: number, y: number, z: number) => number;
+  isOcc: (x: number, y: number, z: number) => boolean;
+  rgbScratch: Float32Array;
+  surfaceMode: SculptSurfaceMode;
+  fillFaceColor: (face: 0 | 1 | 2 | 3 | 4, x: number, y: number, z: number) => void;
+}
+
+/** Emits only the visible voxel faces as triangles, optionally Taubin-smoothed. */
+function emitVoxelGeometry(ctx: HullEmitContext): MultiViewVoxelResult {
+  const { N, minY, maxY, rowXLo, rowXHi, rowZLo, rowZHi, occIdx, occupied, isOcc, fillFaceColor, rgbScratch } = ctx;
   const bboxH = maxY - minY + 1;
   const cell = 2.0 / Math.max(1, bboxH);
   const centerXZ = N * 0.5;
@@ -1852,7 +1945,7 @@ export function buildVisualHullVoxelGeometry(
     }
   }
 
-  if (surfaceMode === 'smooth' && positions.length >= 9) {
+  if (ctx.surfaceMode === 'smooth' && positions.length >= 9) {
     const smoothGeo = buildTaubinSmoothedGeometry(
       positions,
       colors,
@@ -1884,4 +1977,151 @@ export function buildVisualHullVoxelGeometry(
     triangleCount: Math.floor(positions.length / 9),
     resolution: N,
   };
+}
+
+/**
+ * Carves a 360-degree watertight 3D model from 4 or 5 orthographic views up to 128^3
+ * with cross-correlation silhouette registration, local protrusion carving,
+ * occlusion-aware color projection, crevice AO, speck pruning, and Taubin smoothing.
+ */
+export function buildVisualHullVoxelGeometry(
+  views: MultiViewSprites,
+  options?: {
+    resolution?: number;
+    alphaThreshold?: number;
+    carveMode?: SculptCarveMode;
+    surfaceMode?: SculptSurfaceMode;
+    symmetryMode?: SculptSymmetryMode;
+    protrusionCarveStrength?: number;
+  },
+): MultiViewVoxelResult {
+  const N = Math.max(12, Math.min(128, Math.round(options?.resolution ?? views.size)));
+  const alphaThresh = options?.alphaThreshold ?? DEFAULT_ALPHA_THRESHOLD;
+  const carveMode: SculptCarveMode = options?.carveMode ?? 'balanced';
+  const surfaceMode: SculptSurfaceMode = options?.surfaceMode ?? 'voxel';
+  const symmetryMode: SculptSymmetryMode = options?.symmetryMode ?? 'none';
+  const protrusionCarveStrength =
+    options?.protrusionCarveStrength ?? (carveMode === 'asymmetric' ? 0 : 0.7);
+
+  const { front, back, right, left, topView, bottomView, frontDepthView, isOpaque, isOpaqueSoft } =
+    prepareRegisteredViews(views, N, alphaThresh);
+
+  const bounds = measureSilhouetteBounds({ N, front, back, right, left, isOpaque });
+  if (!bounds) {
+    return {
+      geometry: new THREE.BufferGeometry(),
+      voxelCount: 0,
+      triangleCount: 0,
+      resolution: N,
+    };
+  }
+  const { minY, maxY, globalXMin, globalXMax, globalZMin, globalZMax } = bounds;
+
+  const topBounds = computePlanBounds(topView, N, alphaThresh);
+  const bottomBounds = computePlanBounds(bottomView, N, alphaThresh);
+
+  const occupied = new Uint8Array(N * N * N);
+  const occIdx = (x: number, y: number, z: number) => (y * N + z) * N + x;
+  const rows: HullRows = {
+    xLo: new Int16Array(N).fill(N),
+    xHi: new Int16Array(N).fill(-1),
+    zLo: new Int16Array(N).fill(N),
+    zHi: new Int16Array(N).fill(-1),
+    cz: new Float32Array(N).fill((N - 1) * 0.5),
+  };
+
+  fillHullVolume(
+    {
+      N,
+      carveMode,
+      symmetryMode,
+      front,
+      back,
+      right,
+      left,
+      topView,
+      bottomView,
+      topBounds,
+      bottomBounds,
+      minY,
+      maxY,
+      globalXMin,
+      globalXMax,
+      globalZMin,
+      globalZMax,
+      occupied,
+      occIdx,
+      isOpaque,
+      isOpaqueSoft,
+    },
+    rows,
+  );
+
+  if (frontDepthView || protrusionCarveStrength > 0) {
+    carveLocalProtrusions(
+      occupied,
+      N,
+      minY,
+      maxY,
+      alphaThresh,
+      front,
+      back,
+      right,
+      left,
+      frontDepthView,
+      protrusionCarveStrength,
+    );
+  }
+
+  pruneFloatingVoxelSpecks(occupied, N, minY, maxY);
+
+  const { frontMaxZ, backMinZ, rightMaxX, leftMinX } = buildOcclusionMaps({
+    N,
+    minY,
+    maxY,
+    occupied,
+    occIdx,
+  });
+
+  const isOcc = (x: number, y: number, z: number): boolean => {
+    if (x < 0 || x >= N || y < minY || y > maxY || z < 0 || z >= N) return false;
+    return occupied[occIdx(x, y, z)] === 1;
+  };
+
+  const { fillFaceColor, rgbScratch } = createFaceColorizer({
+    N,
+    alphaThresh,
+    frontMaxZ,
+    backMinZ,
+    rightMaxX,
+    leftMinX,
+    rowCz: rows.cz,
+    front,
+    back,
+    right,
+    left,
+    topView,
+    topBounds,
+    globalXMin,
+    globalXMax,
+    globalZMin,
+    globalZMax,
+    isOcc,
+  });
+
+  return emitVoxelGeometry({
+    N,
+    minY,
+    maxY,
+    rowXLo: rows.xLo,
+    rowXHi: rows.xHi,
+    rowZLo: rows.zLo,
+    rowZHi: rows.zHi,
+    occupied,
+    occIdx,
+    isOcc,
+    rgbScratch,
+    surfaceMode,
+    fillFaceColor,
+  });
 }
