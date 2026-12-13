@@ -28,10 +28,11 @@ const GEMINI_MODELS = [
 ];
 
 const VOLCENGINE_MODELS = [
+  'doubao-seedream-5-5-261028',
+  'doubao-seedream-5.0-pro',
   'doubao-seedream-4-0-250828',
   'doubao-seedream-3-0-t2i-250415',
   'doubao-seededit-3-0-i2i-250628',
-  'doubao-seedream-5.0-pro',
 ];
 
 const VOLCENGINE_BASE_URLS = [
@@ -312,7 +313,7 @@ export const AiSettingsModal: React.FC = () => {
                     Agent Plan / Coding Plan 的 Key 只能走 <span className="mono">/api/plan/v3</span>，
                     走错会报 401 AuthenticationError。Agent Plan 端点不允许浏览器跨域携带
                     Authorization 头，请求会自动经本地 <span className="mono">/api/ark</span>{' '}
-                    代理转发。Seedream 5.x 会自动请求透明背景 PNG 直出。
+                    代理转发。Seedream 5.5 会自动请求透明背景 PNG 直出（5.0 系列不支持透明）。
                   </div>
                 </div>
               )}

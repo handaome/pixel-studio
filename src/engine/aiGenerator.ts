@@ -844,8 +844,8 @@ export function buildVolcengineImageRequestBody(
     response_format: 'b64_json',
     watermark: false,
   };
-  // Seedream 5.x 支持直出透明背景；透明图必须配 PNG 输出
-  if (/seedream-5/i.test(model)) {
+  // 仅 Seedream 5.5 支持文生 / 图生 RGBA 透明底（5.0 系列不支持）；透明必须配 PNG 输出
+  if (/seedream-5[.-]5/i.test(model)) {
     body.background = 'transparent';
     body.output_format = 'png';
   }

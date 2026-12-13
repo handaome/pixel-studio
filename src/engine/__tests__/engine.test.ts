@@ -1539,26 +1539,28 @@ describe('pixelizer, gifEncoder & exporter', () => {
       }),
     ).toBe('/api/ark/api/plan/v3/images/generations');
 
-    // Seedream 5.x 直出透明背景，且透明必须配 PNG；老模型不带这两个字段
-    const v5Body = buildVolcengineImageRequestBody(
-      { provider: 'volcengine', apiKey: 'k', baseUrl: planUrl, model: 'doubao-seedream-5.0-pro' },
-      'pixel knight',
-      [],
-    );
-    expect(v5Body.background).toBe('transparent');
-    expect(v5Body.output_format).toBe('png');
-    const v4Body = buildVolcengineImageRequestBody(
+    // 仅 Seedream 5.5 支持透明底直出，且透明必须配 PNG；5.0 / 4.0 不带这两个字段
+    const v55Body = buildVolcengineImageRequestBody(
       {
         provider: 'volcengine',
         apiKey: 'k',
         baseUrl: planUrl,
-        model: 'doubao-seedream-4-0-250828',
+        model: 'doubao-seedream-5-5-261028',
       },
       'pixel knight',
       [],
     );
-    expect(v4Body.background).toBeUndefined();
-    expect(v4Body.output_format).toBeUndefined();
+    expect(v55Body.background).toBe('transparent');
+    expect(v55Body.output_format).toBe('png');
+    for (const model of ['doubao-seedream-5.0-pro', 'doubao-seedream-4-0-250828']) {
+      const body = buildVolcengineImageRequestBody(
+        { provider: 'volcengine', apiKey: 'k', baseUrl: planUrl, model },
+        'pixel knight',
+        [],
+      );
+      expect(body.background).toBeUndefined();
+      expect(body.output_format).toBeUndefined();
+    }
 
     expect(
       resolveAiImageRequestUrl({
