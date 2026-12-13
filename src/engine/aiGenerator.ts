@@ -831,6 +831,30 @@ export async function fetchComfyCheckpoints(
   return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
 }
 
+export function buildVolcengineImageRequestBody(
+  config: AiConfig,
+  prompt: string,
+  refs: string[],
+): Record<string, unknown> {
+  const model = config.model || IMAGE_PROVIDER_DEFAULTS.volcengine.model;
+  const body: Record<string, unknown> = {
+    model,
+    prompt,
+    size: '1024x1024',
+    response_format: 'b64_json',
+    watermark: false,
+  };
+  // Seedream 5.x 支持直出透明背景；透明图必须配 PNG 输出
+  if (/seedream-5/i.test(model)) {
+    body.background = 'transparent';
+    body.output_format = 'png';
+  }
+  if (refs.length > 0) {
+    body.image = refs.slice(0, 10).map((ref) => `data:image/png;base64,${ref}`);
+  }
+  return body;
+}
+
 export async function generateAiImage(
   config: AiConfig,
   prompt: string,
@@ -958,16 +982,7 @@ export async function generateAiImage(
       throw new Error('请先填写火山引擎方舟 API Key');
     }
     const endpoint = resolveAiImageRequestUrl(config, refs.length > 0, false);
-    const body: Record<string, unknown> = {
-      model: config.model || IMAGE_PROVIDER_DEFAULTS.volcengine.model,
-      prompt,
-      size: '1024x1024',
-      response_format: 'b64_json',
-      watermark: false,
-    };
-    if (refs.length > 0) {
-      body.image = refs.slice(0, 10).map((ref) => `data:image/png;base64,${ref}`);
-    }
+    const body = buildVolcengineImageRequestBody(config, prompt, refs);
 
     const res = await fetch(endpoint, {
       method: 'POST',

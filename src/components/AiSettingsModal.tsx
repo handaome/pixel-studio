@@ -312,7 +312,7 @@ export const AiSettingsModal: React.FC = () => {
                     Agent Plan / Coding Plan 的 Key 只能走 <span className="mono">/api/plan/v3</span>，
                     走错会报 401 AuthenticationError。Agent Plan 端点不允许浏览器跨域携带
                     Authorization 头，请求会自动经本地 <span className="mono">/api/ark</span>{' '}
-                    代理转发。
+                    代理转发。Seedream 5.x 会自动请求透明背景 PNG 直出。
                   </div>
                 </div>
               )}
