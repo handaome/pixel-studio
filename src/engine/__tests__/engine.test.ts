@@ -963,6 +963,14 @@ describe('pixelizer, gifEncoder & exporter', () => {
     expect(prompt).toContain('Left side profile');
     expect(prompt).toContain('Top plan view');
     expect(prompt).toContain('Bottom plan view');
+
+    const transparentPrompt = buildOrthographicMultiViewPrompt('stone well', [], '3x2', true);
+    expect(transparentPrompt).toContain('Fully transparent RGBA background');
+    expect(transparentPrompt).toContain('holes, hollow interiors');
+    expect(transparentPrompt).not.toContain('#FFFFFF background');
+    expect(buildSingleOrthographicViewPrompt('bottom', '', [], false, true)).toContain(
+      'Fully transparent RGBA background',
+    );
     expect(prompt).toContain('#FFFFFF');
     expect(prompt).toContain('#2f6e3c');
 

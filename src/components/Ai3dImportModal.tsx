@@ -22,6 +22,7 @@ import {
   bufferToPngBase64,
   generateAiImage,
   getImageProviderLabel,
+  isSeedream55Model,
   requiresImageApiKey,
   resolveAiImageRequestUrl,
 } from '../engine/aiGenerator';
@@ -401,6 +402,8 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
     setBusy(true);
     multiViewCancelRef.current = false;
     const viewRes = 256;
+    const transparentViews =
+      activeAiConfig.provider === 'volcengine' && isSeedream55Model(activeAiConfig.model);
 
     try {
       const paletteHints = extractDiverseReferencePalette(sourcePixels.data, 12);
@@ -424,7 +427,13 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
           if (multiViewCancelRef.current) throw new Error('已取消多视角生成');
           setProgress({ stage: label, percent: pct });
           const hasAnchor = Boolean(anchorFrontBase64 && angle !== 'front');
-          const p = buildSingleOrthographicViewPrompt(angle, notes, paletteHints, hasAnchor);
+          const p = buildSingleOrthographicViewPrompt(
+            angle,
+            notes,
+            paletteHints,
+            hasAnchor,
+            transparentViews,
+          );
           const refs = hasAnchor && anchorFrontBase64 ? [refBase64, anchorFrontBase64] : refBase64;
           const url = await generateAiImage(activeAiConfig, p, refs);
           if (multiViewCancelRef.current) throw new Error('已取消多视角生成');
@@ -499,7 +508,7 @@ export const Ai3dImportModal: React.FC<Ai3dImportModalProps> = ({
         };
       } else {
         setProgress({ stage: '正在 AI 生成高清 3×2 六宫格视图...', percent: 30 });
-        const prompt = buildOrthographicMultiViewPrompt(notes, paletteHints, '3x2');
+        const prompt = buildOrthographicMultiViewPrompt(notes, paletteHints, '3x2', transparentViews);
         const sheetSrc = await generateAiImage(activeAiConfig, prompt, refBase64);
         if (multiViewCancelRef.current) throw new Error('已取消六视图生成');
 
