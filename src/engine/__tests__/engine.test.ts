@@ -1503,4 +1503,25 @@ describe('pixelizer, gifEncoder & exporter', () => {
     expect(autoInjected['21'].inputs.text).toBe('bad quality');
     expect(autoInjected['30'].inputs.seed).toBe(8888);
   });
+
+  it('supports Volcengine Ark image provider defaults, sanitization and endpoint resolution', () => {
+    const arkDefault = 'https://ark.cn-beijing.volces.com/api/v3';
+    expect(requiresImageApiKey('volcengine')).toBe(true);
+    expect(getDefaultUnifiedAiSettings().imageProfiles.volcengine.baseUrl).toBe(arkDefault);
+
+    expect(sanitizeImageBaseUrl('volcengine', '')).toBe(arkDefault);
+    expect(sanitizeImageBaseUrl('volcengine', 'https://ark.cn-beijing.volces.com')).toBe(arkDefault);
+    expect(sanitizeImageBaseUrl('volcengine', `${arkDefault}/images/generations`)).toBe(arkDefault);
+    expect(sanitizeImageBaseUrl('volcengine', 'http://127.0.0.1:8188')).toBe(arkDefault);
+    expect(sanitizeImageBaseUrl('openai', arkDefault)).toBe('https://api.openai.com/v1');
+
+    expect(
+      resolveAiImageRequestUrl({
+        provider: 'volcengine',
+        apiKey: 'ark-key',
+        baseUrl: 'https://ark.cn-beijing.volces.com',
+        model: 'doubao-seedream-4-0-250828',
+      }),
+    ).toBe(`${arkDefault}/images/generations`);
+  });
 });

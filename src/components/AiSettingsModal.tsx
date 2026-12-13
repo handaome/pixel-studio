@@ -27,6 +27,20 @@ const GEMINI_MODELS = [
   'gemini-2.0-flash-exp-image-generation',
 ];
 
+const VOLCENGINE_MODELS = [
+  'doubao-seedream-4-0-250828',
+  'doubao-seedream-3-0-t2i-250415',
+  'doubao-seededit-3-0-i2i-250628',
+];
+
+const IMAGE_KEY_PLACEHOLDER: Record<AiProvider, string> = {
+  gemini: 'AIza... / AQ...',
+  openai: 'sk-...',
+  volcengine: 'ARK API Key (UUID)',
+  sd_webui: '本地 WebUI 无需 Key',
+  comfyui: '可选 Bearer Token',
+};
+
 export const AiSettingsModal: React.FC = () => {
   const {
     aiSettings,
@@ -57,7 +71,7 @@ export const AiSettingsModal: React.FC = () => {
   const preview3dUrl = resolveAi3dBaseUrl(activeAi3dConfig);
 
   const hasDirtyUrlHint =
-    (imgProvider === 'gemini' || imgProvider === 'openai') &&
+    (imgProvider === 'gemini' || imgProvider === 'openai' || imgProvider === 'volcengine') &&
     /127\.0\.0\.1:7860|localhost:7860|127\.0\.0\.1:8188|localhost:8188|\/api\/comfyui/i.test(
       imgProfile.baseUrl,
     );
@@ -174,6 +188,9 @@ export const AiSettingsModal: React.FC = () => {
                 >
                   <option value="gemini">Google Gemini (支持参考图生图与多视角)</option>
                   <option value="openai">OpenAI / 兼容生图接口</option>
+                  <option value="volcengine">
+                    火山引擎 方舟 Ark (Seedream · 文生图/参考图生图)
+                  </option>
                   <option value="comfyui">ComfyUI API (本地/远程工作流 · 支持文生图/图生图)</option>
                   <option value="sd_webui">本地 Stable Diffusion WebUI</option>
                 </select>
@@ -200,13 +217,7 @@ export const AiSettingsModal: React.FC = () => {
                           },
                         }));
                       }}
-                      placeholder={
-                        imgProvider === 'gemini'
-                          ? 'AIza... / AQ...'
-                          : imgProvider === 'openai'
-                            ? 'sk-...'
-                            : '可选 Bearer Token'
-                      }
+                      placeholder={IMAGE_KEY_PLACEHOLDER[imgProvider]}
                       style={{ flex: 1 }}
                     />
                     <button
@@ -460,28 +471,36 @@ export const AiSettingsModal: React.FC = () => {
                 </div>
               )}
 
-              {imgProvider === 'gemini' && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>常用生图模型:</span>
-                  {GEMINI_MODELS.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      className={`btn-surface mono ${imgProfile.model === m ? 'active' : ''}`}
-                      style={{ padding: '2px 7px', fontSize: 10.5 }}
-                      onClick={() =>
-                        updateAiSettings((prev) => ({
-                          ...prev,
-                          imageProfiles: {
-                            ...prev.imageProfiles,
-                            gemini: { ...prev.imageProfiles.gemini, model: m },
-                          },
-                        }))
-                      }
-                    >
-                      {m}
-                    </button>
-                  ))}
+              {(imgProvider === 'gemini' || imgProvider === 'volcengine') && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>常用生图模型:</span>
+                    {(imgProvider === 'volcengine' ? VOLCENGINE_MODELS : GEMINI_MODELS).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`btn-surface mono ${imgProfile.model === m ? 'active' : ''}`}
+                        style={{ padding: '2px 7px', fontSize: 10.5 }}
+                        onClick={() =>
+                          updateAiSettings((prev) => ({
+                            ...prev,
+                            imageProfiles: {
+                              ...prev.imageProfiles,
+                              [imgProvider]: { ...prev.imageProfiles[imgProvider], model: m },
+                            },
+                          }))
+                        }
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                  {imgProvider === 'volcengine' && (
+                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                      模型名称也可填推理接入点 ID（<span className="mono">ep-...</span>）；
+                      Seedream 4.0 / Seededit 3.0 均支持参考图生图，参考图以 Base64 随请求发送。
+                    </div>
+                  )}
                 </div>
               )}
 

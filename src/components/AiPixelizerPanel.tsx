@@ -582,46 +582,34 @@ export const AiPixelizerPanel: React.FC<{ onOpenImportModal?: () => void }> = ({
             />
           </label>
 
-          {(activeAiConfig.provider === 'gemini' ||
-            activeAiConfig.provider === 'openai' ||
-            activeAiConfig.provider === 'sd_webui' ||
-            activeAiConfig.provider === 'comfyui') && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label className="field-label">
-                <span>参考图 (图生图 / 角色一致性)</span>
-                <select
-                  value={refSource}
-                  onChange={(e) =>
-                    setRefSource(e.target.value as 'none' | 'canvas' | 'file')
-                  }
-                >
-                  <option value="none">不使用参考图 (文生图)</option>
-                  <option value="canvas">使用当前画布作为参考图</option>
-                  <option value="file">上传外部图片作为参考图</option>
-                </select>
-              </label>
-              {refSource === 'file' && (
-                <>
-                  <button
-                    className="btn-surface"
-                    onClick={() => refFileInputRef.current?.click()}
-                  >
-                    <Upload size={12} />
-                    <span>
-                      {externalRefBase64 ? '已选参考图 (点击更换)' : '选择参考图片文件'}
-                    </span>
-                  </button>
-                  <input
-                    ref={refFileInputRef}
-                    type="file"
-                    accept="image/*"
-                    style={{ display: 'none' }}
-                    onChange={handleRefFileUpload}
-                  />
-                </>
-              )}
-            </div>
-          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <label className="field-label">
+              <span>参考图 (图生图 / 角色一致性)</span>
+              <select
+                value={refSource}
+                onChange={(e) => setRefSource(e.target.value as 'none' | 'canvas' | 'file')}
+              >
+                <option value="none">不使用参考图 (文生图)</option>
+                <option value="canvas">使用当前画布作为参考图</option>
+                <option value="file">上传外部图片作为参考图</option>
+              </select>
+            </label>
+            {refSource === 'file' && (
+              <>
+                <button className="btn-surface" onClick={() => refFileInputRef.current?.click()}>
+                  <Upload size={12} />
+                  <span>{externalRefBase64 ? '已选参考图 (点击更换)' : '选择参考图片文件'}</span>
+                </button>
+                <input
+                  ref={refFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={handleRefFileUpload}
+                />
+              </>
+            )}
+          </div>
 
           <button
             className="btn-magic"

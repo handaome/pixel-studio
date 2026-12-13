@@ -153,7 +153,7 @@ export interface GeneratorOptions {
   colorScheme: ColorScheme;
 }
 
-export type AiProvider = 'gemini' | 'openai' | 'sd_webui' | 'comfyui';
+export type AiProvider = 'gemini' | 'openai' | 'volcengine' | 'sd_webui' | 'comfyui';
 
 export interface AiConfig {
   provider: AiProvider;

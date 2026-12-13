@@ -15,7 +15,7 @@ const LEGACY_3D_STORAGE_KEY = 'pixelforge_ai3d_config';
 export const UNIFIED_AI_STORAGE_KEY = 'pixelforge_unified_ai_v2';
 
 export function requiresImageApiKey(provider: AiProvider): boolean {
-  return provider === 'gemini' || provider === 'openai';
+  return provider === 'gemini' || provider === 'openai' || provider === 'volcengine';
 }
 
 export function getImageProviderLabel(provider: AiProvider): string {
@@ -24,6 +24,8 @@ export function getImageProviderLabel(provider: AiProvider): string {
       return 'Google Gemini';
     case 'openai':
       return 'OpenAI / 兼容接口';
+    case 'volcengine':
+      return '火山引擎 方舟 (Ark)';
     case 'sd_webui':
       return '本地 SD WebUI';
     case 'comfyui':
@@ -41,6 +43,11 @@ export const IMAGE_PROVIDER_DEFAULTS: Record<AiProvider, AiImageProviderProfile>
     apiKey: '',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-image-1',
+  },
+  volcengine: {
+    apiKey: '',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    model: 'doubao-seedream-4-0-250828',
   },
   sd_webui: {
     apiKey: '',
@@ -89,7 +96,7 @@ export function sanitizeImageBaseUrl(provider: AiProvider, rawBaseUrl: string): 
   if (provider === 'gemini') {
     if (
       !clean ||
-      /127\.0\.0\.1:7860|localhost:7860|127\.0\.0\.1:8188|localhost:8188|\/api\/comfyui|api\.openai\.com/i.test(
+      /127\.0\.0\.1:7860|localhost:7860|127\.0\.0\.1:8188|localhost:8188|\/api\/comfyui|api\.openai\.com|ark\.[a-z0-9-]+\.volces\.com/i.test(
         clean,
       )
     ) {
@@ -105,7 +112,7 @@ export function sanitizeImageBaseUrl(provider: AiProvider, rawBaseUrl: string): 
   if (provider === 'openai') {
     if (
       !clean ||
-      /127\.0\.0\.1:7860|localhost:7860|127\.0\.0\.1:8188|localhost:8188|\/api\/comfyui|generativelanguage\.googleapis\.com/i.test(
+      /127\.0\.0\.1:7860|localhost:7860|127\.0\.0\.1:8188|localhost:8188|\/api\/comfyui|generativelanguage\.googleapis\.com|ark\.[a-z0-9-]+\.volces\.com/i.test(
         clean,
       )
     ) {
@@ -115,10 +122,26 @@ export function sanitizeImageBaseUrl(provider: AiProvider, rawBaseUrl: string): 
     return clean;
   }
 
+  if (provider === 'volcengine') {
+    if (
+      !clean ||
+      /127\.0\.0\.1:7860|localhost:7860|127\.0\.0\.1:8188|localhost:8188|\/api\/comfyui|api\.openai\.com|generativelanguage\.googleapis\.com/i.test(
+        clean,
+      )
+    ) {
+      return IMAGE_PROVIDER_DEFAULTS.volcengine.baseUrl;
+    }
+    clean = clean.replace(/\/images\/generations.*$/i, '').replace(/\/+$/, '');
+    if (/^https?:\/\/ark\.[a-z0-9-]+\.volces\.com$/i.test(clean)) {
+      return `${clean}/api/v3`;
+    }
+    return clean;
+  }
+
   if (provider === 'comfyui') {
     if (
       !clean ||
-      /127\.0\.0\.1:7860|localhost:7860|generativelanguage\.googleapis\.com|api\.openai\.com/i.test(
+      /127\.0\.0\.1:7860|localhost:7860|generativelanguage\.googleapis\.com|api\.openai\.com|ark\.[a-z0-9-]+\.volces\.com/i.test(
         clean,
       )
     ) {
@@ -133,7 +156,7 @@ export function sanitizeImageBaseUrl(provider: AiProvider, rawBaseUrl: string): 
   // sd_webui
   if (
     !clean ||
-    /generativelanguage\.googleapis\.com|api\.openai\.com|127\.0\.0\.1:8188|localhost:8188|\/api\/comfyui/i.test(
+    /generativelanguage\.googleapis\.com|api\.openai\.com|ark\.[a-z0-9-]+\.volces\.com|127\.0\.0\.1:8188|localhost:8188|\/api\/comfyui/i.test(
       clean,
     )
   ) {
@@ -161,6 +184,9 @@ export function resolveAiImageRequestUrl(
   if (config.provider === 'openai') {
     return `${base}${hasReference ? '/images/edits' : '/images/generations'}`;
   }
+  if (config.provider === 'volcengine') {
+    return `${base}/images/generations`;
+  }
   if (config.provider === 'comfyui') {
     return `${base}/prompt`;
   }
@@ -173,6 +199,7 @@ export function getDefaultUnifiedAiSettings(): UnifiedAiSettings {
     imageProfiles: {
       gemini: { ...IMAGE_PROVIDER_DEFAULTS.gemini },
       openai: { ...IMAGE_PROVIDER_DEFAULTS.openai },
+      volcengine: { ...IMAGE_PROVIDER_DEFAULTS.volcengine },
       sd_webui: { ...IMAGE_PROVIDER_DEFAULTS.sd_webui },
       comfyui: { ...IMAGE_PROVIDER_DEFAULTS.comfyui },
     },
@@ -196,6 +223,7 @@ export function normalizeUnifiedAiSettings(
     if (
       raw.activeImageProvider === 'gemini' ||
       raw.activeImageProvider === 'openai' ||
+      raw.activeImageProvider === 'volcengine' ||
       raw.activeImageProvider === 'sd_webui' ||
       raw.activeImageProvider === 'comfyui'
     ) {
@@ -209,7 +237,7 @@ export function normalizeUnifiedAiSettings(
       base.active3dProvider = raw.active3dProvider;
     }
 
-    for (const p of ['gemini', 'openai', 'sd_webui', 'comfyui'] as AiProvider[]) {
+    for (const p of ['gemini', 'openai', 'volcengine', 'sd_webui', 'comfyui'] as AiProvider[]) {
       const saved = raw.imageProfiles?.[p];
       if (saved) {
         base.imageProfiles[p] = {
@@ -247,7 +275,13 @@ export function normalizeUnifiedAiSettings(
   } else {
     if (legacyImage?.provider) {
       const p = legacyImage.provider;
-      if (p === 'gemini' || p === 'openai' || p === 'sd_webui' || p === 'comfyui') {
+      if (
+        p === 'gemini' ||
+        p === 'openai' ||
+        p === 'volcengine' ||
+        p === 'sd_webui' ||
+        p === 'comfyui'
+      ) {
         base.activeImageProvider = p;
         base.imageProfiles[p] = {
           apiKey: legacyImage.apiKey ?? '',
@@ -910,6 +944,53 @@ export async function generateAiImage(
       return first.url;
     }
     throw new Error('接口未返回有效的图像数据');
+  }
+
+  // 火山引擎方舟（Ark / Seedream）
+  if (config.provider === 'volcengine') {
+    if (!config.apiKey.trim()) {
+      throw new Error('请先填写火山引擎方舟 API Key');
+    }
+    const endpoint = resolveAiImageRequestUrl(config, refs.length > 0, false);
+    const body: Record<string, unknown> = {
+      model: config.model || IMAGE_PROVIDER_DEFAULTS.volcengine.model,
+      prompt,
+      size: '1024x1024',
+      response_format: 'b64_json',
+      watermark: false,
+    };
+    if (refs.length > 0) {
+      body.image = refs.slice(0, 10).map((ref) => `data:image/png;base64,${ref}`);
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.apiKey.trim()}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`火山引擎方舟图像接口错误 (${res.status}): ${errText.slice(0, 180)}`);
+    }
+    const json = (await res.json()) as {
+      data?: Array<{ b64_json?: string; url?: string }>;
+      error?: { code?: string; message?: string };
+    };
+    if (json.error?.message) {
+      throw new Error(`火山引擎方舟图像接口错误: ${json.error.message}`);
+    }
+    const first = json.data?.[0];
+    if (first?.b64_json) {
+      return `data:image/png;base64,${first.b64_json}`;
+    }
+    if (first?.url) {
+      return first.url;
+    }
+    throw new Error('火山引擎方舟接口未返回有效的图像数据');
   }
 
   // ComfyUI API
