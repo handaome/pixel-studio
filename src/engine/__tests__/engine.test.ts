@@ -1505,15 +1505,27 @@ describe('pixelizer, gifEncoder & exporter', () => {
   });
 
   it('supports Volcengine Ark image provider defaults, sanitization and endpoint resolution', () => {
-    const arkDefault = 'https://ark.cn-beijing.volces.com/api/v3';
+    const arkDefault = 'https://ark.cn-beijing.volces.com/api/plan/v3';
     expect(requiresImageApiKey('volcengine')).toBe(true);
     expect(getDefaultUnifiedAiSettings().imageProfiles.volcengine.baseUrl).toBe(arkDefault);
 
     expect(sanitizeImageBaseUrl('volcengine', '')).toBe(arkDefault);
-    expect(sanitizeImageBaseUrl('volcengine', 'https://ark.cn-beijing.volces.com')).toBe(arkDefault);
+    expect(sanitizeImageBaseUrl('volcengine', 'https://ark.cn-beijing.volces.com')).toBe(
+      'https://ark.cn-beijing.volces.com/api/v3',
+    );
     expect(sanitizeImageBaseUrl('volcengine', `${arkDefault}/images/generations`)).toBe(arkDefault);
     expect(sanitizeImageBaseUrl('volcengine', 'http://127.0.0.1:8188')).toBe(arkDefault);
     expect(sanitizeImageBaseUrl('openai', arkDefault)).toBe('https://api.openai.com/v1');
+    const planUrl = 'https://ark.cn-beijing.volces.com/api/plan/v3';
+    expect(sanitizeImageBaseUrl('volcengine', `${planUrl}/images/generations`)).toBe(planUrl);
+    expect(
+      resolveAiImageRequestUrl({
+        provider: 'volcengine',
+        apiKey: 'agent-key',
+        baseUrl: planUrl,
+        model: 'doubao-seedream-5.0-pro',
+      }),
+    ).toBe(`${planUrl}/images/generations`);
 
     expect(
       resolveAiImageRequestUrl({
@@ -1522,6 +1534,6 @@ describe('pixelizer, gifEncoder & exporter', () => {
         baseUrl: 'https://ark.cn-beijing.volces.com',
         model: 'doubao-seedream-4-0-250828',
       }),
-    ).toBe(`${arkDefault}/images/generations`);
+    ).toBe('https://ark.cn-beijing.volces.com/api/v3/images/generations');
   });
 });

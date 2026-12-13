@@ -46,7 +46,7 @@ export const IMAGE_PROVIDER_DEFAULTS: Record<AiProvider, AiImageProviderProfile>
   },
   volcengine: {
     apiKey: '',
-    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/plan/v3',
     model: 'doubao-seedream-4-0-250828',
   },
   sd_webui: {

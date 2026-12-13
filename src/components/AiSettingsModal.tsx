@@ -31,6 +31,12 @@ const VOLCENGINE_MODELS = [
   'doubao-seedream-4-0-250828',
   'doubao-seedream-3-0-t2i-250415',
   'doubao-seededit-3-0-i2i-250628',
+  'doubao-seedream-5.0-pro',
+];
+
+const VOLCENGINE_BASE_URLS = [
+  { label: '标准 API (/api/v3)', url: 'https://ark.cn-beijing.volces.com/api/v3' },
+  { label: 'Agent Plan (/api/plan/v3)', url: 'https://ark.cn-beijing.volces.com/api/plan/v3' },
 ];
 
 const IMAGE_KEY_PLACEHOLDER: Record<AiProvider, string> = {
@@ -276,6 +282,38 @@ export const AiSettingsModal: React.FC = () => {
                   }
                 />
               </label>
+
+              {imgProvider === 'volcengine' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>快捷地址:</span>
+                    {VOLCENGINE_BASE_URLS.map(({ label, url }) => (
+                      <button
+                        key={url}
+                        type="button"
+                        className={`btn-surface mono ${imgProfile.baseUrl.trim() === url ? 'active' : ''}`}
+                        style={{ padding: '2px 7px', fontSize: 10 }}
+                        onClick={() =>
+                          updateAiSettings((prev) => ({
+                            ...prev,
+                            imageProfiles: {
+                              ...prev.imageProfiles,
+                              volcengine: { ...prev.imageProfiles.volcengine, baseUrl: url },
+                            },
+                          }))
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                    方舟控制台「API Key 管理」的 Key 走 <span className="mono">/api/v3</span>；
+                    Agent Plan / Coding Plan 的 Key 只能走 <span className="mono">/api/plan/v3</span>，
+                    走错会报 401 AuthenticationError。
+                  </div>
+                </div>
+              )}
 
               {imgProvider === 'comfyui' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
