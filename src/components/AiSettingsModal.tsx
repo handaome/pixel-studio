@@ -310,7 +310,9 @@ export const AiSettingsModal: React.FC = () => {
                   <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                     方舟控制台「API Key 管理」的 Key 走 <span className="mono">/api/v3</span>；
                     Agent Plan / Coding Plan 的 Key 只能走 <span className="mono">/api/plan/v3</span>，
-                    走错会报 401 AuthenticationError。
+                    走错会报 401 AuthenticationError。Agent Plan 端点不允许浏览器跨域携带
+                    Authorization 头，请求会自动经本地 <span className="mono">/api/ark</span>{' '}
+                    代理转发。
                   </div>
                 </div>
               )}

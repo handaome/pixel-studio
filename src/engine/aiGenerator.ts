@@ -48,6 +48,7 @@ export const IMAGE_PROVIDER_DEFAULTS: Record<AiProvider, AiImageProviderProfile>
     apiKey: '',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/plan/v3',
     model: 'doubao-seedream-4-0-250828',
+    useDevProxy: true,
   },
   sd_webui: {
     apiKey: '',
@@ -185,7 +186,12 @@ export function resolveAiImageRequestUrl(
     return `${base}${hasReference ? '/images/edits' : '/images/generations'}`;
   }
   if (config.provider === 'volcengine') {
-    return `${base}/images/generations`;
+    const direct = `${base}/images/generations`;
+    // Agent Plan 端点的 CORS 预检不允许 Authorization 头，浏览器只能经本地代理转发
+    const needsDevProxy =
+      (config.useDevProxy ?? false) &&
+      /^https?:\/\/ark\.[a-z0-9-]+\.volces\.com\/api\/plan\//i.test(base);
+    return needsDevProxy ? direct.replace(/^https?:\/\/[^/]+/i, '/api/ark') : direct;
   }
   if (config.provider === 'comfyui') {
     return `${base}/prompt`;

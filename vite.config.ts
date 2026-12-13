@@ -136,10 +136,18 @@ function comfyuiDynamicProxyMiddleware(): Plugin {
   };
 }
 
+// Agent Plan 端点不允许浏览器跨域带 Authorization 头，统一经本地代理转发
+const arkProxy = {
+  target: 'https://ark.cn-beijing.volces.com',
+  changeOrigin: true,
+  rewrite: (p: string) => p.replace(/^\/api\/ark/, ''),
+};
+
 export default defineConfig({
   plugins: [react(), glbProxyMiddleware(), comfyuiDynamicProxyMiddleware()],
   server: {
     proxy: {
+      '/api/ark': arkProxy,
       '/api/tripo': {
         target: 'https://api.tripo3d.ai',
         changeOrigin: true,
@@ -155,6 +163,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/api\/comfyui/, ''),
       },
+    },
+  },
+  preview: {
+    proxy: {
+      '/api/ark': arkProxy,
     },
   },
 });

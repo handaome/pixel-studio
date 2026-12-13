@@ -1524,8 +1524,19 @@ describe('pixelizer, gifEncoder & exporter', () => {
         apiKey: 'agent-key',
         baseUrl: planUrl,
         model: 'doubao-seedream-5.0-pro',
+        useDevProxy: false,
       }),
     ).toBe(`${planUrl}/images/generations`);
+    // Agent Plan 端点禁止浏览器带 Authorization，默认走本地 /api/ark 代理
+    expect(
+      resolveAiImageRequestUrl({
+        provider: 'volcengine',
+        apiKey: 'agent-key',
+        baseUrl: planUrl,
+        model: 'doubao-seedream-5.0-pro',
+        useDevProxy: true,
+      }),
+    ).toBe('/api/ark/api/plan/v3/images/generations');
 
     expect(
       resolveAiImageRequestUrl({
